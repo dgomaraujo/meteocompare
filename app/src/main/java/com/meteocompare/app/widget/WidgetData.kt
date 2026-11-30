@@ -163,6 +163,8 @@ internal data class WidgetData(
     /** Best hour for a walk within the next 12 h (local label, e.g. "19h"). */
     val walkingBestLabel: String? = null,
     val walkingBestScore: Int? = null,
+    /** Short outdoor tip for the next 12 h ("bom para sair até 21h", "sol forte · melhor 16h–22h"). */
+    val outdoorTip: String? = null,
     /** INMET warning banner for Natal (text and ARGB colour), when one applies. */
     val inmetBannerText: String? = null,
     val inmetBannerColor: Int? = null
@@ -563,21 +565,20 @@ private suspend fun loadWidgetDataInternal(
                     InmetWarningsSource.warningsFor(localizedContext, InmetWarningsSource.NATAL_GEOCODE, localNow)
                 }.getOrNull()?.let { inmetBanner(it, localNow) }
             } else null
-            val walkingScores: List<Int?> = walkingHours?.let { hours ->
+            val walkingInputs: List<WalkingHourInput> = walkingHours?.let { hours ->
                 List(hours.temperatures.size) { index ->
                     val instant = hours.startInstant.plusSeconds(index * 3600L)
-                    walkingScore(
-                        WalkingHourInput(
-                            apparentTempC = calc.currentApparentTemperature(forecast, instant, engineContext),
-                            tempC = hours.temperatures.getOrNull(index),
-                            precipMm = hours.precipitationAmountsMm.getOrNull(index),
-                            precipProbabilityPct = hours.precipitationProbabilities.getOrNull(index),
-                            uvIndex = uvForecast?.at(instant),
-                            windKmh = calc.currentWindSpeed(forecast, instant, engineContext)
-                        )
+                    WalkingHourInput(
+                        apparentTempC = calc.currentApparentTemperature(forecast, instant, engineContext),
+                        tempC = hours.temperatures.getOrNull(index),
+                        precipMm = hours.precipitationAmountsMm.getOrNull(index),
+                        precipProbabilityPct = hours.precipitationProbabilities.getOrNull(index),
+                        uvIndex = uvForecast?.at(instant),
+                        windKmh = calc.currentWindSpeed(forecast, instant, engineContext)
                     )
                 }
             }.orEmpty()
+            val walkingScores: List<Int?> = walkingInputs.map(::walkingScore)
             val walkingLocalTimes = walkingHours?.let { hours ->
                 List(walkingScores.size) { index ->
                     hours.startInstant.plusSeconds(index * 3600L).atZone(walkingZone)
@@ -631,6 +632,7 @@ private suspend fun loadWidgetDataInternal(
                 walkingScoreNow = walkingScores.firstOrNull(),
                 walkingBestLabel = walkingBestLabel,
                 walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) },
+                outdoorTip = outdoorTip(walkingInputs, walkingScores, walkingLocalTimes),
                 inmetBannerText = inmet?.first,
                 inmetBannerColor = inmet?.second
             )

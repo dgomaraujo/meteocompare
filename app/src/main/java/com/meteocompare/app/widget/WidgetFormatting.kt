@@ -50,13 +50,8 @@ internal fun buildExtrasLine(data: WidgetData, units: WeatherUnits = WeatherUnit
         parts += (data.currentWindCardinal?.let { "$it " } ?: "") + units.speed(wind)
     }
 
-    // Personal build: best hour for a walk, when better than now.
-    val bestLabel = data.walkingBestLabel
-    val bestScore = data.walkingBestScore
-    val nowScore = data.walkingScoreNow
-    if (bestLabel != null && bestScore != null && nowScore != null && bestScore > nowScore) {
-        parts += "melhor hora para sair: $bestLabel"
-    }
+    // Personal build: short tip about going out in the next 12 hours.
+    data.outdoorTip?.let { parts += it }
 
     // Personal build: no daily rain total / model agreement here — the
     // 12-hour strip already shows the expected rain hour by hour.

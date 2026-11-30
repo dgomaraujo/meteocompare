@@ -176,3 +176,96 @@ internal fun conditionLabelPt(
     com.meteocompare.app.domain.model.WeatherCondition.THUNDERSTORM -> "Trovoadas"
     com.meteocompare.app.domain.model.WeatherCondition.UNKNOWN -> null
 }
+
+// ─── Personal build: short outdoor tip for the next 12 hours ────────────
+
+internal enum class OutdoorLimit { HEAT, COLD, RAIN, UV, WIND }
+
+/** The factor that takes the most points off this hour, when it matters (≥ 1 point). */
+internal fun mainOutdoorLimit(input: WalkingHourInput): OutdoorLimit? {
+    val feels = input.apparentTempC?.takeIf(Double::isFinite) ?: input.tempC?.takeIf(Double::isFinite)
+    val mm = input.precipMm?.takeIf(Double::isFinite) ?: 0.0
+    val probability = input.precipProbabilityPct ?: 0
+    val uv = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
+    val wind = input.windKmh?.takeIf(Double::isFinite) ?: 0.0
+    val penalties = mapOf(
+        OutdoorLimit.HEAT to (feels?.let { if (it > 26.0) ((it - 26.0) * 0.6).coerceAtMost(6.0) else 0.0 } ?: 0.0),
+        OutdoorLimit.COLD to (feels?.let { if (it < 16.0) ((16.0 - it) * 0.4).coerceAtMost(4.0) else 0.0 } ?: 0.0),
+        OutdoorLimit.RAIN to when {
+            mm >= 2.0 -> 6.0; mm >= 0.5 -> 4.0; mm >= 0.1 -> 2.0
+            probability >= 70 -> 3.0; probability >= 40 -> 1.5; else -> 0.0
+        },
+        OutdoorLimit.UV to when {
+            uv >= 11.0 -> 5.0; uv >= 8.0 -> 4.0; uv >= 6.0 -> 2.5; uv >= 3.0 -> 1.0; else -> 0.0
+        },
+        OutdoorLimit.WIND to when { wind >= 40.0 -> 2.0; wind >= 28.0 -> 1.0; else -> 0.0 }
+    )
+    val worst = penalties.maxByOrNull { it.value } ?: return null
+    return worst.key.takeIf { worst.value >= 1.0 }
+}
+
+private fun isRainyHour(input: WalkingHourInput): Boolean =
+    (input.precipMm ?: 0.0) >= 0.1 || (input.precipProbabilityPct ?: 0) >= 40
+
+private const val GOOD_OUTDOOR_SCORE = 7
+
+/**
+ * One short phrase (≤ ~30 characters) about going out in the next 12 hours:
+ * rain now or soon, a good stretch ending, or why now is poor and when it improves.
+ * Index 0 of every list is the current hour.
+ */
+internal fun outdoorTip(
+    inputs: List<WalkingHourInput>,
+    scores: List<Int?>,
+    times: List<java.time.ZonedDateTime>
+): String? {
+    val n = minOf(inputs.size, scores.size, times.size)
+    if (n == 0 || scores[0] == null) return null
+    val today = times[0].toLocalDate()
+    fun daylight(i: Int) = times[i].hour in WALKING_FIRST_HOUR..WALKING_LAST_HOUR
+    fun good(i: Int) = (scores[i] ?: 0) >= GOOD_OUTDOOR_SCORE && !isRainyHour(inputs[i])
+    fun label(time: java.time.ZonedDateTime) = "${time.hour}h"
+    fun day(i: Int) = if (times[i].toLocalDate() != today) "amanhã " else ""
+
+    /** First good daylight stretch starting at or after [from]: "16h–19h" (end = hour it stops). */
+    fun window(from: Int): String? {
+        val start = (from until n).firstOrNull { daylight(it) && good(it) } ?: return null
+        var last = start
+        while (last + 1 < n && daylight(last + 1) && good(last + 1)) last++
+        val endTime = times[last].plusHours(1)
+        return "${day(start)}${label(times[start])}–${label(endTime)}"
+    }
+
+    // 1. Raining now.
+    if (isRainyHour(inputs[0])) {
+        val stop = (1 until n).firstOrNull { !isRainyHour(inputs[it]) }
+        return if (stop != null) "chuva agora · para ~${day(stop)}${label(times[stop])}" else "chuva nas próximas horas"
+    }
+    // 2. Night: point to the next good stretch.
+    if (!daylight(0)) {
+        return window(1)?.let { "melhor $it" }
+    }
+    // 3. Rain within the next 3 hours.
+    val rainSoon = (1..3).firstOrNull { it < n && isRainyHour(inputs[it]) }
+    if (rainSoon != null) return "chuva às ${label(times[rainSoon])} · saia antes"
+    // 4. Good now: say until when.
+    if (good(0)) {
+        val end = (1 until n).firstOrNull { !daylight(it) || !good(it) }
+        return if (end == null) "bom para sair nas próximas horas" else "bom para sair até ${day(end)}${label(times[end])}"
+    }
+    // 5. Poor now: reason and next good stretch.
+    val reason = when (mainOutdoorLimit(inputs[0])) {
+        OutdoorLimit.HEAT -> "calor"
+        OutdoorLimit.UV -> "sol forte"
+        OutdoorLimit.WIND -> "vento forte"
+        OutdoorLimit.COLD -> "frio"
+        OutdoorLimit.RAIN -> "chuva"
+        null -> null
+    }
+    window(1)?.let { return listOfNotNull(reason, "melhor $it").joinToString(" · ") }
+    val best = bestWalkingIndex(scores, times.map { it.hour })
+    if (best != null && best > 0 && (scores[best] ?: 0) > (scores[0] ?: 0)) {
+        return listOfNotNull(reason, "menos ruim às ${day(best)}${label(times[best])}").joinToString(" · ")
+    }
+    return reason?.let { "$it nas próximas horas" }
+}
