@@ -40,13 +40,6 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0"
 
-      # Same (public, non-secret) debug key on every build, so a new APK
-      # installs as an update over the previous one.
-      - name: Use stable debug signing key
-        run: |
-          mkdir -p ~/.android
-          cp ci/debug.keystore ~/.android/debug.keystore
-
       - name: Build debug APK
         run: |
           chmod +x ./gradlew

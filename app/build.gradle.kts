@@ -54,6 +54,14 @@ android {
     }
 
     signingConfigs {
+        // Personal build: fixed (public, non-secret) debug key so each new APK
+        // installs as an update over the previous one.
+        getByName("debug") {
+            storeFile = rootProject.file("ci/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             val storeFilePath = signingValue("storeFile", "KEYSTORE_PATH")
             if (storeFilePath != null) {
