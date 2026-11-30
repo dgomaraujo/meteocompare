@@ -56,7 +56,11 @@ internal object WidgetRainOnlyRenderer {
         var valueSize = 10.5f * sp
         var labelSize = 10f * sp
         val minBarArea = 14f * density
-        val needed = 2f * pad + titleSize * 1.3f + valueSize * 1.3f + labelSize * 1.3f + minBarArea + 2f * density
+        // Short strip (e.g. when a warning banner is shown): no title row, the
+        // bars get that space. The hour axis and per-hour values remain.
+        val compactLayout = heightPx < 72f * density
+        val titleBlock = if (compactLayout) 0f else titleSize * 1.3f
+        val needed = 2f * pad + titleBlock + valueSize * 1.3f + labelSize * 1.3f + minBarArea + 2f * density
         if (needed > heightPx) {
             val shrink = (heightPx / needed).coerceIn(0.55f, 1f)
             titleSize *= shrink
@@ -91,19 +95,23 @@ internal object WidgetRainOnlyRenderer {
         }
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
 
-        // ── Title row ────────────────────────────────────────────────────
-        val titleBaseline = pad + titleSize
-        canvas.drawText("Chuva (mm) · próximas 12 h", pad, titleBaseline, titlePaint)
-        val totalText = if (anyRain) "total ${formatMm(total, locale)} mm" else "sem chuva"
-        canvas.drawText(
-            totalText,
-            widthPx - pad - titleBoldPaint.measureText(totalText),
-            titleBaseline,
-            titleBoldPaint
-        )
+        // ── Title row (regular height only) ──────────────────────────────
+        val chartTop = if (compactLayout) {
+            pad
+        } else {
+            val titleBaseline = pad + titleSize
+            canvas.drawText("Chuva (mm) · próximas 12 h", pad, titleBaseline, titlePaint)
+            val totalText = if (anyRain) "total ${formatMm(total, locale)} mm" else "sem chuva"
+            canvas.drawText(
+                totalText,
+                widthPx - pad - titleBoldPaint.measureText(totalText),
+                titleBaseline,
+                titleBoldPaint
+            )
+            titleBaseline + titleSize * 0.45f + 2f * density
+        }
 
         // ── Chart area ───────────────────────────────────────────────────
-        val chartTop = titleBaseline + titleSize * 0.45f + 2f * density
         val labelBaseline = heightPx - pad - labelSize * 0.25f
         val axisY = labelBaseline - labelSize * 1.15f
         val barTop = chartTop + valueSize * 1.25f
@@ -147,7 +155,7 @@ internal object WidgetRainOnlyRenderer {
         }
 
         if (!anyRain) {
-            val message = "Nenhuma chuva prevista"
+            val message = if (compactLayout) "Nenhuma chuva prevista nas próximas 12 h" else "Nenhuma chuva prevista"
             val messagePaint = Paint(titlePaint).apply {
                 textAlign = Paint.Align.CENTER
                 textSize = valueSize
