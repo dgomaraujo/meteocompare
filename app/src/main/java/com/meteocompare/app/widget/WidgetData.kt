@@ -162,7 +162,10 @@ internal data class WidgetData(
     val walkingScoreNow: Int? = null,
     /** Best hour for a walk within the next 12 h (local label, e.g. "19h"). */
     val walkingBestLabel: String? = null,
-    val walkingBestScore: Int? = null
+    val walkingBestScore: Int? = null,
+    /** INMET warning banner for Natal (text and ARGB colour), when one applies. */
+    val inmetBannerText: String? = null,
+    val inmetBannerColor: Int? = null
 ) {
     companion object {
         /**
@@ -554,6 +557,12 @@ private suspend fun loadWidgetDataInternal(
                 )
             }.getOrNull()
             val walkingZone = resolveZoneOrUtc(effectiveTimezone)
+            val inmet = if (forecast.city.name.equals("Natal", ignoreCase = true)) {
+                val localNow = java.time.LocalDateTime.now(walkingZone)
+                runSuspendCatching {
+                    InmetWarningsSource.warningsFor(localizedContext, InmetWarningsSource.NATAL_GEOCODE, localNow)
+                }.getOrNull()?.let { inmetBanner(it, localNow) }
+            } else null
             val walkingScores: List<Int?> = walkingHours?.let { hours ->
                 List(hours.temperatures.size) { index ->
                     val instant = hours.startInstant.plusSeconds(index * 3600L)
@@ -621,7 +630,9 @@ private suspend fun loadWidgetDataInternal(
                 currentUvIndex = uvForecast?.at(currentInstant),
                 walkingScoreNow = walkingScores.firstOrNull(),
                 walkingBestLabel = walkingBestLabel,
-                walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) }
+                walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) },
+                inmetBannerText = inmet?.first,
+                inmetBannerColor = inmet?.second
             )
         }
         is ApiResult.Error -> WidgetData.empty(

@@ -1228,12 +1228,15 @@ private fun ExtraLargeLayout(
     // Personal build: humidity and UV indicators under the header.
     val showIndicators = showCurrentConditions && !smallHeader && !veryCompact &&
         (data.currentHumidityPct != null || data.currentUvIndex != null || data.walkingScoreNow != null)
+    // Personal build: INMET warning banner for Natal.
+    val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
     val headerHeightBudgetDp = when {
         !showCurrentConditions -> 0f
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
         else -> miniForecastHeaderHeightBudgetDp(compactHeight, actualShowExtras) +
             (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
-            (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f)
+            (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f) +
+            (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
         widgetHeightDp = heightDp,
@@ -1393,6 +1396,15 @@ private fun ExtraLargeLayout(
                     onContainer = onContainer,
                     compact = compactHeight,
                     rowWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f
+                )
+            }
+            if (showInmetBanner) {
+                Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
+                InmetBanner(
+                    text = data.inmetBannerText.orEmpty(),
+                    colorArgb = data.inmetBannerColor,
+                    onContainer = onContainer,
+                    compact = compactHeight
                 )
             }
             Spacer(GlanceModifier.height(sectionGapDp.dp))
@@ -2395,6 +2407,33 @@ private fun IndicatorChip(
                     .cornerRadius(2.dp)
             ) {}
         }
+    }
+}
+
+/** Height reserved for the INMET warning banner (gap included). */
+internal fun inmetBannerHeightDp(compact: Boolean): Float = if (compact) 22f else 26f
+
+/** One-line INMET warning, tinted with the warning colour published by INMET. */
+@Composable
+private fun InmetBanner(text: String, colorArgb: Int?, onContainer: ColorProvider, compact: Boolean) {
+    val accent = colorArgb?.let { Color(it) } ?: Color(0xFFFFC107)
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .background(ColorProvider(accent.copy(alpha = 0.30f)))
+            .cornerRadius(10.dp)
+            .padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                color = onContainer,
+                fontSize = (if (compact) 9.sp else 10.sp).widgetScaled(),
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 1
+        )
     }
 }
 
