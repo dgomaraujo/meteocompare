@@ -65,5 +65,5 @@ jobs:
           gh release delete meteo-daniel --yes --cleanup-tag || true
           gh release create meteo-daniel meteo-daniel.apk \
             --target "${GITHUB_SHA}" \
-            --title "Meteo Daniel (widget personalizado)" \
+            --title "Meteo Daniel (widget personalizado) · build ${GITHUB_RUN_NUMBER}" \
             --notes "Build de $(date -u +'%Y-%m-%d %H:%M') UTC, commit ${GITHUB_SHA::7}. Baixe meteo-daniel.apk abaixo e instale no celular."

@@ -119,6 +119,8 @@ android {
 
         debug {
             applicationIdSuffix = ".debug"
+            // Personal build: shows which GitHub build is installed (Settings → About).
+            versionNameSuffix = "-daniel." + (System.getenv("GITHUB_RUN_NUMBER") ?: "local")
         }
     }
 
