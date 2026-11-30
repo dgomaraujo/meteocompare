@@ -106,3 +106,73 @@ internal enum class UvCategory(val label: String) {
         }
     }
 }
+
+// ─── Personal build: shared colour scale and small text helpers ─────────
+
+/**
+ * One colour scale for every indicator: GOOD (green), FAIR (yellow),
+ * POOR (orange), BAD (red) and EXTREME (purple, UV only).
+ */
+internal enum class IndicatorLevel { GOOD, FAIR, POOR, BAD, EXTREME }
+
+/** UV: WHO categories. */
+internal fun uvLevel(uv: Double): IndicatorLevel = when (UvCategory.of(uv)) {
+    UvCategory.LOW -> IndicatorLevel.GOOD
+    UvCategory.MODERATE -> IndicatorLevel.FAIR
+    UvCategory.HIGH -> IndicatorLevel.POOR
+    UvCategory.VERY_HIGH -> IndicatorLevel.BAD
+    UvCategory.EXTREME -> IndicatorLevel.EXTREME
+}
+
+/** Relative humidity: 40–70 % comfortable, drier or more humid gets warmer colours. */
+internal fun humidityLevel(percent: Int): IndicatorLevel = when {
+    percent <= 20 -> IndicatorLevel.BAD
+    percent <= 30 -> IndicatorLevel.POOR
+    percent < 40 -> IndicatorLevel.FAIR
+    percent <= 70 -> IndicatorLevel.GOOD
+    percent <= 85 -> IndicatorLevel.FAIR
+    else -> IndicatorLevel.POOR
+}
+
+/** Walking score 0–10. */
+internal fun walkingLevel(score: Int): IndicatorLevel = when {
+    score >= 8 -> IndicatorLevel.GOOD
+    score >= 6 -> IndicatorLevel.FAIR
+    score >= 4 -> IndicatorLevel.POOR
+    else -> IndicatorLevel.BAD
+}
+
+/**
+ * Arrow showing where the wind is blowing TO (wind from SE → ↖).
+ * [directionDegrees] is the meteorological direction the wind comes FROM.
+ */
+internal fun windArrow(directionDegrees: Int?): String? {
+    val from = directionDegrees?.takeIf { it in 0..360 } ?: return null
+    val towards = (from + 180) % 360
+    val index = ((towards + 22.5) / 45.0).toInt() % 8
+    return WIND_ARROWS[index]
+}
+
+private val WIND_ARROWS = listOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
+
+/** Current condition in Brazilian Portuguese. */
+internal fun conditionLabelPt(
+    condition: com.meteocompare.app.domain.model.WeatherCondition?,
+    isNight: Boolean
+): String? = when (condition) {
+    null -> null
+    com.meteocompare.app.domain.model.WeatherCondition.CLEAR -> if (isNight) "Céu limpo" else "Ensolarado"
+    com.meteocompare.app.domain.model.WeatherCondition.MAINLY_CLEAR -> "Poucas nuvens"
+    com.meteocompare.app.domain.model.WeatherCondition.PARTLY_CLOUDY -> "Parcialmente nublado"
+    com.meteocompare.app.domain.model.WeatherCondition.VEILED -> "Nuvens altas"
+    com.meteocompare.app.domain.model.WeatherCondition.OVERCAST -> "Nublado"
+    com.meteocompare.app.domain.model.WeatherCondition.FOG -> "Neblina"
+    com.meteocompare.app.domain.model.WeatherCondition.DRIZZLE -> "Garoa"
+    com.meteocompare.app.domain.model.WeatherCondition.RAIN -> "Chuva"
+    com.meteocompare.app.domain.model.WeatherCondition.FREEZING_RAIN -> "Chuva congelante"
+    com.meteocompare.app.domain.model.WeatherCondition.SNOW -> "Neve"
+    com.meteocompare.app.domain.model.WeatherCondition.RAIN_SHOWERS -> "Pancadas de chuva"
+    com.meteocompare.app.domain.model.WeatherCondition.SNOW_SHOWERS -> "Pancadas de neve"
+    com.meteocompare.app.domain.model.WeatherCondition.THUNDERSTORM -> "Trovoadas"
+    com.meteocompare.app.domain.model.WeatherCondition.UNKNOWN -> null
+}

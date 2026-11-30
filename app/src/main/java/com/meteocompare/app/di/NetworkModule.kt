@@ -88,6 +88,8 @@ object NetworkModule {
         }
         return OkHttpClient.Builder()
             .dispatcher(dispatcher)
+            // Personal build: Natal requests use the home coordinates.
+            .addInterceptor(com.meteocompare.app.core.network.HomeLocationInterceptor())
             .addInterceptor(CanonicalMetricUnitsInterceptor())
             .apply {
                 if (BuildConfig.DEBUG) {

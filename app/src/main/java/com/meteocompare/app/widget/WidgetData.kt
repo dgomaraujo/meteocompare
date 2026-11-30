@@ -384,7 +384,8 @@ private suspend fun loadWidgetDataInternal(
     val units = combine(prefsRepo.observeUnitSystem(), prefsRepo.observeCustomUnits()) { system, custom ->
         WeatherUnits(system, custom)
     }.first()
-    val clockPreference = prefsRepo.observeClockFormatPreference().first()
+    // Personal build: widget hours always in 24 h ("19h").
+    val clockPreference = ClockFormatPreference.HOUR_24
     val favorites = entry.cityRepository().observeFavorites().first()
     val city = favorites.firstOrNull { city ->
         if (cityId == com.meteocompare.app.data.repository.CurrentLocationStore.WIDGET_CITY_ID) {
@@ -599,10 +600,8 @@ private suspend fun loadWidgetDataInternal(
                 precipConfidencePct = rainConfidence?.convergencePercent,
                 currentCloudCover = calc.currentCloudCover(forecast, currentInstant, engineContext),
                 currentWindSpeedKmh = calc.currentWindSpeed(forecast, currentInstant, engineContext),
-                currentWindCardinal = windCardinal(
-                    forecastHourlyWindDirection(forecast, windAnchor),
-                    localizedContext.resources.configuration.locales[0]
-                ),
+                // Personal build: arrow instead of compass letters.
+                currentWindCardinal = windArrow(forecastHourlyWindDirection(forecast, windAnchor)),
                 forecastMode = forecastMode.normalized(),
                 forecasts = forecasts,
                 confidenceStrips = confidenceStrips,

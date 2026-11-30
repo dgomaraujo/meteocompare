@@ -707,7 +707,7 @@ internal fun WidgetMinMaxWithApparent(
             apparentTemp = data.apparentTemp,
             units = units,
             // Personal build: Portuguese label regardless of the app language.
-            prefix = "Sensação",
+            prefix = "Sensação de",
             show = showApparent
         ),
         style = TextStyle(color = onContainerMuted, fontSize = (minMaxSize).widgetScaled()),
@@ -1227,7 +1227,7 @@ private fun ExtraLargeLayout(
     }
     // Personal build: humidity and UV indicators under the header.
     val showIndicators = showCurrentConditions && !smallHeader && !veryCompact &&
-        (data.currentHumidityPct != null || data.currentUvIndex != null)
+        (data.currentHumidityPct != null || data.currentUvIndex != null || data.walkingScoreNow != null)
     val headerHeightBudgetDp = when {
         !showCurrentConditions -> 0f
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
@@ -1318,19 +1318,36 @@ private fun ExtraLargeLayout(
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         data.cityName?.let {
-                            Text(
-                                text = it,
-                                style = TextStyle(
-                                    color = onContainer,
-                                    fontSize = (when {
-                                        veryCompact -> 11.sp
-                                        compactHeight -> 14.sp
-                                        else -> 16.sp
-                                    }).widgetScaled(),
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                maxLines = 1
-                            )
+                            // Personal build: "Natal · Parcialmente nublado".
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = it,
+                                    style = TextStyle(
+                                        color = onContainer,
+                                        fontSize = (when {
+                                            veryCompact -> 11.sp
+                                            compactHeight -> 14.sp
+                                            else -> 16.sp
+                                        }).widgetScaled(),
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    maxLines = 1
+                                )
+                                conditionLabelPt(data.currentCondition, data.currentIsNight == true)?.let { label ->
+                                    Text(
+                                        text = " · $label",
+                                        style = TextStyle(
+                                            color = onContainer,
+                                            fontSize = (when {
+                                                veryCompact -> 10.sp
+                                                compactHeight -> 12.sp
+                                                else -> 14.sp
+                                            }).widgetScaled()
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                         WidgetMinMaxWithApparent(
                             minMax = formatMinMax(data.tempMin, data.tempMax, units = units),
@@ -1356,16 +1373,7 @@ private fun ExtraLargeLayout(
                             )
                         }
                     }
-
-                    data.walkingScoreNow?.let {
-                        Spacer(GlanceModifier.width(if (veryCompact) 5.dp else 8.dp))
-                        WalkingPill(
-                            score = it,
-                            bestLabel = data.walkingBestLabel,
-                            bestScore = data.walkingBestScore,
-                            compact = compactHeight
-                        )
-                    }
+                    // Personal build: the walking score now lives in the indicator row.
                 }
             }
             if (showContextLine) {
@@ -1380,7 +1388,12 @@ private fun ExtraLargeLayout(
             }
             if (showIndicators) {
                 Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
-                IndicatorRow(data = data, onContainer = onContainer, compact = compactHeight)
+                IndicatorRow(
+                    data = data,
+                    onContainer = onContainer,
+                    compact = compactHeight,
+                    rowWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f
+                )
             }
             Spacer(GlanceModifier.height(sectionGapDp.dp))
         }
@@ -2242,7 +2255,7 @@ private fun ConfidencePill(percent: Int, compact: Boolean = false) {
 internal const val INDICATOR_ROW_GAP_DP = 4f
 
 /** Height reserved for the humidity/UV row (gap included). */
-internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 21f else 25f
+internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 27f else 32f
 
 /**
  * "Good for a walk" pill (0–10), shown where the confidence badge used to be.
@@ -2291,68 +2304,74 @@ private fun WalkingPill(score: Int, bestLabel: String?, bestScore: Int?, compact
     }
 }
 
-private fun walkingColor(score: Int, night: Boolean): Color = when {
-    score >= 7 -> if (night) Color(0xFF81C784) else Color(0xFF388E3C)
-    score >= 4 -> if (night) Color(0xFFFFB74D) else Color(0xFFF57C00)
-    else -> if (night) Color(0xFFEF9A9A) else Color(0xFFC62828)
-}
+private fun walkingColor(score: Int, night: Boolean): Color = levelColor(walkingLevel(score), night)
 
-/** Humidity and UV chips, each with a small level bar. */
+/** Humidity, UV and walking chips: label on top, level bar below, same colour scale. */
 @Composable
-private fun IndicatorRow(data: WidgetData, onContainer: ColorProvider, compact: Boolean) {
+private fun IndicatorRow(
+    data: WidgetData,
+    onContainer: ColorProvider,
+    compact: Boolean,
+    rowWidthDp: Float
+) {
     val night = LocalNightMode.current
+    val chips = buildList {
+        data.currentHumidityPct?.let { humidity ->
+            add(IndicatorChipSpec("Umidade $humidity%", humidity.coerceIn(0, 100) / 100f, humidityLevel(humidity)))
+        }
+        data.currentUvIndex?.let { uv ->
+            add(IndicatorChipSpec("UV ${uv.roundToInt()} · ${UvCategory.of(uv).label}", (uv / 11.0).toFloat(), uvLevel(uv)))
+        }
+        data.walkingScoreNow?.let { score ->
+            add(IndicatorChipSpec("Caminhada $score/10", score / 10f, walkingLevel(score)))
+        }
+    }
+    if (chips.isEmpty()) return
+    val gapDp = 6f
+    val chipWidthDp = ((rowWidthDp - gapDp * (chips.size - 1)) / chips.size).coerceIn(60f, 150f)
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        data.currentHumidityPct?.let { humidity ->
+        chips.forEachIndexed { index, chip ->
+            if (index > 0) Spacer(GlanceModifier.width(gapDp.dp))
             IndicatorChip(
-                label = "Umidade $humidity%",
-                fraction = humidity.coerceIn(0, 100) / 100f,
-                accent = if (night) Color(0xFF64B5F6) else Color(0xFF1976D2),
+                spec = chip,
+                accent = levelColor(chip.level, night),
                 onContainer = onContainer,
-                compact = compact
-            )
-        }
-        if (data.currentHumidityPct != null && data.currentUvIndex != null) {
-            Spacer(GlanceModifier.width(6.dp))
-        }
-        data.currentUvIndex?.let { uv ->
-            val category = UvCategory.of(uv)
-            IndicatorChip(
-                label = "UV ${uv.roundToInt()} · ${category.label}",
-                fraction = (uv / 11.0).toFloat().coerceIn(0f, 1f),
-                accent = uvColor(category, night),
-                onContainer = onContainer,
-                compact = compact
+                compact = compact,
+                widthDp = chipWidthDp
             )
         }
     }
 }
 
+private data class IndicatorChipSpec(val label: String, val fraction: Float, val level: IndicatorLevel)
+
 @Composable
 private fun IndicatorChip(
-    label: String,
-    fraction: Float,
+    spec: IndicatorChipSpec,
     accent: Color,
     onContainer: ColorProvider,
-    compact: Boolean
+    compact: Boolean,
+    widthDp: Float
 ) {
     val night = LocalNightMode.current
     val bg = ColorProvider(accent.copy(alpha = if (night) 0.20f else 0.14f))
     val track = ColorProvider(accent.copy(alpha = 0.30f))
     val fill = ColorProvider(accent)
-    val barWidthDp = if (compact) 26 else 34
-    val fillWidthDp = (barWidthDp * fraction.coerceIn(0f, 1f)).roundToInt().coerceIn(2, barWidthDp)
-    Row(
+    val horizontalPaddingDp = 7f
+    val barWidthDp = (widthDp - 2f * horizontalPaddingDp).roundToInt().coerceAtLeast(8)
+    val fillWidthDp = (barWidthDp * spec.fraction.coerceIn(0f, 1f)).roundToInt().coerceIn(2, barWidthDp)
+    Column(
         modifier = GlanceModifier
+            .width(widthDp.dp)
             .background(bg)
             .cornerRadius(10.dp)
-            .padding(horizontal = 7.dp, vertical = if (compact) 2.dp else 3.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = horizontalPaddingDp.dp, vertical = if (compact) 3.dp else 4.dp)
     ) {
         Text(
-            text = label,
+            text = spec.label,
             style = TextStyle(
                 color = onContainer,
                 fontSize = (if (compact) 9.sp else 10.sp).widgetScaled(),
@@ -2360,7 +2379,7 @@ private fun IndicatorChip(
             ),
             maxLines = 1
         )
-        Spacer(GlanceModifier.width(5.dp))
+        Spacer(GlanceModifier.height(if (compact) 2.dp else 3.dp))
         Box(
             modifier = GlanceModifier
                 .width(barWidthDp.dp)
@@ -2379,13 +2398,13 @@ private fun IndicatorChip(
     }
 }
 
-/** WHO UV colour scale. */
-private fun uvColor(category: UvCategory, night: Boolean): Color = when (category) {
-    UvCategory.LOW -> if (night) Color(0xFF81C784) else Color(0xFF388E3C)
-    UvCategory.MODERATE -> if (night) Color(0xFFFFF176) else Color(0xFFF9A825)
-    UvCategory.HIGH -> if (night) Color(0xFFFFB74D) else Color(0xFFEF6C00)
-    UvCategory.VERY_HIGH -> if (night) Color(0xFFEF9A9A) else Color(0xFFC62828)
-    UvCategory.EXTREME -> if (night) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
+/** Shared scale: green, yellow, orange, red, purple (WHO UV colours). */
+private fun levelColor(level: IndicatorLevel, night: Boolean): Color = when (level) {
+    IndicatorLevel.GOOD -> if (night) Color(0xFF81C784) else Color(0xFF388E3C)
+    IndicatorLevel.FAIR -> if (night) Color(0xFFFFF176) else Color(0xFFF9A825)
+    IndicatorLevel.POOR -> if (night) Color(0xFFFFB74D) else Color(0xFFEF6C00)
+    IndicatorLevel.BAD -> if (night) Color(0xFFEF9A9A) else Color(0xFFC62828)
+    IndicatorLevel.EXTREME -> if (night) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
 }
 
 // ─── Couleurs sémantiques ───────────────────────────────────────────────

@@ -45,15 +45,17 @@ internal fun buildExtrasLine(data: WidgetData, units: WeatherUnits = WeatherUnit
         parts += "$apparentPrefix ${units.temp(it)}"
     }
 
-    val cond = data.currentCondition
-    val showCloud = data.currentCloudCover != null &&
-        (cond == WeatherCondition.PARTLY_CLOUDY || cond == WeatherCondition.VEILED || cond == WeatherCondition.OVERCAST)
-    if (showCloud) {
-        parts += "☁︎ ${data.currentCloudCover}%"
+    // Personal build: no cloud cover; wind as "↖ 22 km/h" (arrow = where it blows to).
+    data.currentWindSpeedKmh?.let { wind ->
+        parts += (data.currentWindCardinal?.let { "$it " } ?: "") + units.speed(wind)
     }
 
-    data.currentWindSpeedKmh?.let { wind ->
-        parts += "↝ ${units.speed(wind)}" + (data.currentWindCardinal?.let { " · $it" } ?: "")
+    // Personal build: best hour for a walk, when better than now.
+    val bestLabel = data.walkingBestLabel
+    val bestScore = data.walkingBestScore
+    val nowScore = data.walkingScoreNow
+    if (bestLabel != null && bestScore != null && nowScore != null && bestScore > nowScore) {
+        parts += "caminhar melhor às $bestLabel"
     }
 
     // Personal build: no daily rain total / model agreement here — the
