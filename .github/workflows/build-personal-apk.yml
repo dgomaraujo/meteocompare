@@ -1,0 +1,76 @@
+name: Build personal APK (Meteo Daniel)
+
+# Builds the debug variant (package com.meteocompare.app.debug, installs next
+# to the F-Droid app) and publishes it as the "meteo-daniel" release so the
+# APK can be downloaded straight from the phone.
+
+on:
+  push:
+    branches: [widget-daniel]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: personal-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMPILE_SDK="$(python3 -c 'import tomllib; print(tomllib.load(open("gradle/libs.versions.toml", "rb"))["versions"]["compileSdk"])')"
+          SDKMANAGER="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0"
+
+      # Same (public, non-secret) debug key on every build, so a new APK
+      # installs as an update over the previous one.
+      - name: Use stable debug signing key
+        run: |
+          mkdir -p ~/.android
+          cp ci/debug.keystore ~/.android/debug.keystore
+
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Rename APK
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/debug/*.apk | head -n 1)"
+          cp "$APK" meteo-daniel.apk
+          ls -la meteo-daniel.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meteo-daniel-apk
+          path: meteo-daniel.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release delete meteo-daniel --yes --cleanup-tag || true
+          gh release create meteo-daniel meteo-daniel.apk \
+            --target "${GITHUB_SHA}" \
+            --title "Meteo Daniel (widget personalizado)" \
+            --notes "Build de $(date -u +'%Y-%m-%d %H:%M') UTC, commit ${GITHUB_SHA::7}. Baixe meteo-daniel.apk abaixo e instale no celular."

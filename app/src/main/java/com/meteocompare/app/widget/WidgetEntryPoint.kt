@@ -3,6 +3,7 @@ package com.meteocompare.app.widget
 import com.meteocompare.app.domain.repository.CityRepository
 import com.meteocompare.app.domain.repository.ForecastRepository
 import com.meteocompare.app.domain.repository.UserPreferencesRepository
+import com.meteocompare.app.domain.repository.UvIndexRepository
 import com.meteocompare.app.domain.usecase.ConfidenceCalculator
 import com.meteocompare.app.domain.usecase.ForecastEngineContextProvider
 import dagger.hilt.EntryPoint
@@ -33,4 +34,5 @@ internal interface WidgetEntryPoint {
     fun confidenceCalculator(): ConfidenceCalculator
     fun forecastEngineContextProvider(): ForecastEngineContextProvider
     fun userPreferencesRepository(): UserPreferencesRepository
+    fun uvIndexRepository(): UvIndexRepository
 }

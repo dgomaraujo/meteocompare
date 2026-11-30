@@ -152,7 +152,17 @@ internal data class WidgetData(
     val comparisonSnapshot: WidgetComparisonSnapshot? = null,
     /** Nombre de modèles effectivement présents dans le forecast chargé. */
     val modelCount: Int = 0,
-    val error: WidgetError?
+    val error: WidgetError?,
+    // ─── Personal build (Daniel) ─────────────────────────────────────────
+    /** Current relative humidity, 0–100 %. */
+    val currentHumidityPct: Int? = null,
+    /** Current UV index (Open-Meteo best match). */
+    val currentUvIndex: Double? = null,
+    /** "Good for a walk" score for the current hour, 0–10. */
+    val walkingScoreNow: Int? = null,
+    /** Best hour for a walk within the next 12 h (local label, e.g. "19h"). */
+    val walkingBestLabel: String? = null,
+    val walkingBestScore: Int? = null
 ) {
     companion object {
         /**
@@ -532,6 +542,44 @@ private suspend fun loadWidgetDataInternal(
                     }
                 )
             }.orEmpty()
+            // ─── Personal build: humidity, UV and walking score ───────────
+            val uvForecast = runSuspendCatching { entry.uvIndexRepository().get(forecast.city) }.getOrNull()
+            val walkingHours = miniForecast ?: runCatching {
+                ForecastAggregates.next12h(
+                    forecast = forecast,
+                    now = miniForecastNow,
+                    includeConditions = false,
+                    engineContext = engineContext
+                )
+            }.getOrNull()
+            val walkingZone = resolveZoneOrUtc(effectiveTimezone)
+            val walkingScores: List<Int?> = walkingHours?.let { hours ->
+                List(hours.temperatures.size) { index ->
+                    val instant = hours.startInstant.plusSeconds(index * 3600L)
+                    walkingScore(
+                        WalkingHourInput(
+                            apparentTempC = calc.currentApparentTemperature(forecast, instant, engineContext),
+                            tempC = hours.temperatures.getOrNull(index),
+                            precipMm = hours.precipitationAmountsMm.getOrNull(index),
+                            precipProbabilityPct = hours.precipitationProbabilities.getOrNull(index),
+                            uvIndex = uvForecast?.at(instant),
+                            windKmh = calc.currentWindSpeed(forecast, instant, engineContext)
+                        )
+                    )
+                }
+            }.orEmpty()
+            val walkingLocalTimes = walkingHours?.let { hours ->
+                List(walkingScores.size) { index ->
+                    hours.startInstant.plusSeconds(index * 3600L).atZone(walkingZone)
+                }
+            }.orEmpty()
+            val walkingBestIndex = bestWalkingIndex(walkingScores, walkingLocalTimes.map { it.hour })
+            val walkingBestLabel = walkingBestIndex?.let { index ->
+                walkingLocalTimes.getOrNull(index)?.format(
+                    WeatherTimeFormat.hour(localizedContext.resources.configuration.locales[0], clockPreference)
+                )
+            }
+
             val windAnchor = com.meteocompare.app.domain.util.HourlySampling.anchor(forecast, currentInstant)
             val currentDecision = miniForecast?.conditionDiagnostics?.firstOrNull()
                 ?: calc.currentWeatherDecision(forecast, currentInstant, engineContext)
@@ -569,7 +617,12 @@ private suspend fun loadWidgetDataInternal(
                 keyInsight = valueWidgetData.keyInsight,
                 comparisonSnapshot = valueWidgetData.comparison,
                 modelCount = forecast.seriesByModel.size,
-                error = null
+                error = null,
+                currentHumidityPct = calc.currentRelativeHumidity(forecast, currentInstant, engineContext),
+                currentUvIndex = uvForecast?.at(currentInstant),
+                walkingScoreNow = walkingScores.firstOrNull(),
+                walkingBestLabel = walkingBestLabel,
+                walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) }
             )
         }
         is ApiResult.Error -> WidgetData.empty(

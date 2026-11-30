@@ -706,7 +706,8 @@ internal fun WidgetMinMaxWithApparent(
             minMax = minMax,
             apparentTemp = data.apparentTemp,
             units = units,
-            prefix = context.getString(R.string.apparent_temperature_widget_prefix),
+            // Personal build: Portuguese label regardless of the app language.
+            prefix = "Sensação",
             show = showApparent
         ),
         style = TextStyle(color = onContainerMuted, fontSize = (minMaxSize).widgetScaled()),
@@ -1224,11 +1225,15 @@ private fun ExtraLargeLayout(
         compactHeight -> 7f
         else -> 10f
     }
+    // Personal build: humidity and UV indicators under the header.
+    val showIndicators = showCurrentConditions && !smallHeader && !veryCompact &&
+        (data.currentHumidityPct != null || data.currentUvIndex != null)
     val headerHeightBudgetDp = when {
         !showCurrentConditions -> 0f
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
         else -> miniForecastHeaderHeightBudgetDp(compactHeight, actualShowExtras) +
-            if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f
+            (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
+            (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
         widgetHeightDp = heightDp,
@@ -1250,13 +1255,7 @@ private fun ExtraLargeLayout(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (smallHeader) {
-                    WeatherGlyph(
-                        data.currentCondition,
-                        isNight = data.currentIsNight == true,
-                        sizeDp = 24,
-                        decision = data.currentConditionDecision
-                    )
-                    Spacer(GlanceModifier.width(5.dp))
+                    // Personal build: no weather icon in the header.
                     Text(
                         text = formatTemp(data.currentTemp, units = units),
                         style = TextStyle(
@@ -1291,22 +1290,17 @@ private fun ExtraLargeLayout(
                             )
                         }
                     }
-                    data.confidencePct?.let {
+                    data.walkingScoreNow?.let {
                         Spacer(GlanceModifier.width(4.dp))
-                        ConfidencePill(percent = it, compact = true)
+                        WalkingPill(
+                            score = it,
+                            bestLabel = data.walkingBestLabel,
+                            bestScore = data.walkingBestScore,
+                            compact = true
+                        )
                     }
                 } else {
-                    WeatherGlyph(
-                        data.currentCondition,
-                        decision = data.currentConditionDecision,
-                        isNight = data.currentIsNight == true,
-                        sizeDp = when {
-                            veryCompact -> 32
-                            compactHeight -> 38
-                            else -> 44
-                        }
-                    )
-                    Spacer(GlanceModifier.width(if (veryCompact) 5.dp else 8.dp))
+                    // Personal build: no weather icon in the header.
                     Text(
                         text = formatTemp(data.currentTemp, units = units),
                         style = TextStyle(
@@ -1363,9 +1357,14 @@ private fun ExtraLargeLayout(
                         }
                     }
 
-                    data.confidencePct?.let {
+                    data.walkingScoreNow?.let {
                         Spacer(GlanceModifier.width(if (veryCompact) 5.dp else 8.dp))
-                        ConfidencePill(percent = it, compact = compactHeight)
+                        WalkingPill(
+                            score = it,
+                            bestLabel = data.walkingBestLabel,
+                            bestScore = data.walkingBestScore,
+                            compact = compactHeight
+                        )
                     }
                 }
             }
@@ -1378,6 +1377,10 @@ private fun ExtraLargeLayout(
                     style = TextStyle(color = onContainerMuted, fontSize = (10.sp).widgetScaled()),
                     maxLines = 1
                 )
+            }
+            if (showIndicators) {
+                Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
+                IndicatorRow(data = data, onContainer = onContainer, compact = compactHeight)
             }
             Spacer(GlanceModifier.height(sectionGapDp.dp))
         }
@@ -1489,7 +1492,6 @@ private fun TwelveHourForecastStrip(
     )
     val widthPx = (availableWidthDp * renderDensity).toInt().coerceAtLeast(1)
     val heightPx = (chartHeightDp * renderDensity).toInt().coerceAtLeast(1)
-    val precipColorArgb = 0xFF1976D2.toInt()
     val bitmapTextScale = LocalWidgetTextScale.current
 
     val displayLocale = context.resources.configuration.locales[0]
@@ -1524,97 +1526,42 @@ private fun TwelveHourForecastStrip(
                             fontSize = (9.sp).widgetScaled()),
                         maxLines = 1
                     )
+                    // Personal build: rain amount only.
                     Text(
-                        text = data.next12hTemps.getOrNull(index)
-                            ?.takeIf { it.isFinite() }?.let { units.temp(it) } ?: "—",
+                        text = data.next12hPrecipMm.getOrNull(index)
+                            ?.takeIf { it.isFinite() }?.let { units.rain(it) } ?: "—",
                         style = TextStyle(color = ColorProvider(Color(textColorArgb)),
                             fontWeight = FontWeight.Bold,
                             fontSize = (13.sp).widgetScaled()),
                         maxLines = 1
                     )
-                    data.next12hPrecipProb.getOrNull(index)?.let { rain ->
-                        Text(
-                            text = "${rain.coerceIn(0, 100)}%",
-                            style = TextStyle(color = ColorProvider(Color(textColorArgb)),
-                                fontSize = (9.sp).widgetScaled()),
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
         return
     }
 
+    // Personal build: the 12-hour strip shows only the expected rain (mm).
     val bitmap = remember(
-        units,
         displayLocale,
-        data.forecastMode,
-        data.next12hTemps,
-        data.next12hPrecipProb,
         data.next12hPrecipMm,
-        data.next12hConditions,
-        data.next12hConditionDiagnostics,
-        data.next12hIsNight,
         timelineLabels,
         widthPx,
         heightPx,
         textColorArgb,
-        profile,
+        renderDensity,
         bitmapTextScale
     ) {
-        if (data.forecastMode?.isModernHeatmapChartForecast() == true) {
-            WidgetHeatmapTrendForecastRenderer.render(
-                widthPx = widthPx,
-                heightPx = heightPx,
-                temps = data.next12hTemps,
-                precipProbabilities = data.next12hPrecipProb,
-                precipAmountsMm = data.next12hPrecipMm,
-                conditions = data.next12hConditions,
-                conditionDiagnostics = data.next12hConditionDiagnostics,
-                nightFlags = data.next12hIsNight,
-                precipColorArgb = precipColorArgb,
-                textColorArgb = textColorArgb,
-                timelineLabels = timelineLabels,
-                profile = profile,
-                units = units,
-                textScale = bitmapTextScale
-            )
-        } else if (data.forecastMode?.isHeatmapChartForecast() == true) {
-            WidgetHeatmapForecastRenderer.render(
-                widthPx = widthPx,
-                heightPx = heightPx,
-                temps = data.next12hTemps,
-                precipProbabilities = data.next12hPrecipProb,
-                precipAmountsMm = data.next12hPrecipMm,
-                conditions = data.next12hConditions,
-                conditionDiagnostics = data.next12hConditionDiagnostics,
-                nightFlags = data.next12hIsNight,
-                precipColorArgb = precipColorArgb,
-                textColorArgb = textColorArgb,
-                timelineLabels = timelineLabels,
-                profile = profile,
-                units = units,
-                textScale = bitmapTextScale
-            )
-        } else {
-            WidgetMiniForecastRenderer.render(
-                widthPx = widthPx,
-                heightPx = heightPx,
-                temps = data.next12hTemps,
-                precipProbabilities = data.next12hPrecipProb,
-                precipAmountsMm = data.next12hPrecipMm,
-                conditions = data.next12hConditions,
-                conditionDiagnostics = data.next12hConditionDiagnostics,
-                nightFlags = data.next12hIsNight,
-                precipColorArgb = precipColorArgb,
-                textColorArgb = textColorArgb,
-                timelineLabels = timelineLabels,
-                profile = profile,
-                units = units,
-                textScale = bitmapTextScale
-            )
-        }
+        WidgetRainOnlyRenderer.render(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            amountsMm = data.next12hPrecipMm,
+            timelineLabels = timelineLabels,
+            textColorArgb = textColorArgb,
+            density = renderDensity,
+            textScale = bitmapTextScale,
+            locale = displayLocale
+        )
     }
 
     Column(
@@ -2288,6 +2235,157 @@ private fun ConfidencePill(percent: Int, compact: Boolean = false) {
             maxLines = 1
         )
     }
+}
+
+// ─── Personal build: walking score and humidity/UV indicators ───────────
+
+internal const val INDICATOR_ROW_GAP_DP = 4f
+
+/** Height reserved for the humidity/UV row (gap included). */
+internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 21f else 25f
+
+/**
+ * "Good for a walk" pill (0–10), shown where the confidence badge used to be.
+ * When a better hour exists in the next 12 h, it is shown below the score.
+ */
+@Composable
+private fun WalkingPill(score: Int, bestLabel: String?, bestScore: Int?, compact: Boolean) {
+    val night = LocalNightMode.current
+    val color = walkingColor(score, night)
+    val bg = remember(score, night) { ColorProvider(color.copy(alpha = if (night) 0.18f else 0.13f)) }
+    val fg = remember(score, night) { ColorProvider(color) }
+    val showBest = bestLabel != null && bestScore != null && bestScore > score
+    Column(
+        modifier = GlanceModifier
+            .background(bg)
+            .cornerRadius(if (compact) 12.dp else 16.dp)
+            .padding(
+                horizontal = if (compact) 7.dp else 10.dp,
+                vertical = if (compact) 3.dp else 4.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (!compact) {
+            Text(
+                text = "caminhada",
+                style = TextStyle(color = fg, fontSize = (9.sp).widgetScaled()),
+                maxLines = 1
+            )
+        }
+        Text(
+            text = if (compact) "\uD83D\uDEB6 $score/10" else "$score/10",
+            style = TextStyle(
+                color = fg,
+                fontSize = (if (compact) 11.sp else 15.sp).widgetScaled(),
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        if (showBest) {
+            Text(
+                text = "melhor $bestLabel",
+                style = TextStyle(color = fg, fontSize = (if (compact) 8.sp else 9.sp).widgetScaled()),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun walkingColor(score: Int, night: Boolean): Color = when {
+    score >= 7 -> if (night) Color(0xFF81C784) else Color(0xFF388E3C)
+    score >= 4 -> if (night) Color(0xFFFFB74D) else Color(0xFFF57C00)
+    else -> if (night) Color(0xFFEF9A9A) else Color(0xFFC62828)
+}
+
+/** Humidity and UV chips, each with a small level bar. */
+@Composable
+private fun IndicatorRow(data: WidgetData, onContainer: ColorProvider, compact: Boolean) {
+    val night = LocalNightMode.current
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        data.currentHumidityPct?.let { humidity ->
+            IndicatorChip(
+                label = "Umidade $humidity%",
+                fraction = humidity.coerceIn(0, 100) / 100f,
+                accent = if (night) Color(0xFF64B5F6) else Color(0xFF1976D2),
+                onContainer = onContainer,
+                compact = compact
+            )
+        }
+        if (data.currentHumidityPct != null && data.currentUvIndex != null) {
+            Spacer(GlanceModifier.width(6.dp))
+        }
+        data.currentUvIndex?.let { uv ->
+            val category = UvCategory.of(uv)
+            IndicatorChip(
+                label = "UV ${uv.roundToInt()} · ${category.label}",
+                fraction = (uv / 11.0).toFloat().coerceIn(0f, 1f),
+                accent = uvColor(category, night),
+                onContainer = onContainer,
+                compact = compact
+            )
+        }
+    }
+}
+
+@Composable
+private fun IndicatorChip(
+    label: String,
+    fraction: Float,
+    accent: Color,
+    onContainer: ColorProvider,
+    compact: Boolean
+) {
+    val night = LocalNightMode.current
+    val bg = ColorProvider(accent.copy(alpha = if (night) 0.20f else 0.14f))
+    val track = ColorProvider(accent.copy(alpha = 0.30f))
+    val fill = ColorProvider(accent)
+    val barWidthDp = if (compact) 26 else 34
+    val fillWidthDp = (barWidthDp * fraction.coerceIn(0f, 1f)).roundToInt().coerceIn(2, barWidthDp)
+    Row(
+        modifier = GlanceModifier
+            .background(bg)
+            .cornerRadius(10.dp)
+            .padding(horizontal = 7.dp, vertical = if (compact) 2.dp else 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(
+                color = onContainer,
+                fontSize = (if (compact) 9.sp else 10.sp).widgetScaled(),
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 1
+        )
+        Spacer(GlanceModifier.width(5.dp))
+        Box(
+            modifier = GlanceModifier
+                .width(barWidthDp.dp)
+                .height(4.dp)
+                .background(track)
+                .cornerRadius(2.dp)
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .width(fillWidthDp.dp)
+                    .height(4.dp)
+                    .background(fill)
+                    .cornerRadius(2.dp)
+            ) {}
+        }
+    }
+}
+
+/** WHO UV colour scale. */
+private fun uvColor(category: UvCategory, night: Boolean): Color = when (category) {
+    UvCategory.LOW -> if (night) Color(0xFF81C784) else Color(0xFF388E3C)
+    UvCategory.MODERATE -> if (night) Color(0xFFFFF176) else Color(0xFFF9A825)
+    UvCategory.HIGH -> if (night) Color(0xFFFFB74D) else Color(0xFFEF6C00)
+    UvCategory.VERY_HIGH -> if (night) Color(0xFFEF9A9A) else Color(0xFFC62828)
+    UvCategory.EXTREME -> if (night) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
 }
 
 // ─── Couleurs sémantiques ───────────────────────────────────────────────

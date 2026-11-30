@@ -269,6 +269,15 @@ class ConfidenceCalculator @Inject constructor(
         ).central
     }
 
+    /** Relative humidity (0-100 %) at the current exact hour, consensus central value. */
+    fun currentRelativeHumidity(
+        forecast: CityForecast,
+        now: Instant = Instant.now(),
+        engineContext: ForecastEngineContext = ForecastEngineContext.DEFAULT
+    ): Int? = centralCurrentHourlyPercent(forecast, now, engineContext) { series, idx ->
+        series.hourly.relativeHumidity2m.getOrNull(idx)
+    }
+
     /**
      * Helper : centrale consensus robuste d'une valeur horaire à l'instant courant.
      *

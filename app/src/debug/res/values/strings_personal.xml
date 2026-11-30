@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Personal build (Daniel): distinct names so it can live next to the F-Droid app. -->
+<resources>
+    <string name="app_name" translatable="false">Meteo Daniel</string>
+    <string name="widget_label_weather" translatable="false">Meteo Daniel</string>
+</resources>
