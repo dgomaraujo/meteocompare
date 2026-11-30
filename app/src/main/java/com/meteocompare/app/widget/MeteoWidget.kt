@@ -2267,7 +2267,7 @@ private fun ConfidencePill(percent: Int, compact: Boolean = false) {
 internal const val INDICATOR_ROW_GAP_DP = 4f
 
 /** Height reserved for the humidity/UV row (gap included). */
-internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 27f else 32f
+internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 25f else 29f
 
 /**
  * "Good for a walk" pill (0–10), shown where the confidence badge used to be.
@@ -2380,7 +2380,7 @@ private fun IndicatorChip(
             .width(widthDp.dp)
             .background(bg)
             .cornerRadius(10.dp)
-            .padding(horizontal = horizontalPaddingDp.dp, vertical = if (compact) 3.dp else 4.dp)
+            .padding(horizontal = horizontalPaddingDp.dp, vertical = if (compact) 2.dp else 3.dp)
     ) {
         Text(
             text = spec.label,
@@ -2391,7 +2391,7 @@ private fun IndicatorChip(
             ),
             maxLines = 1
         )
-        Spacer(GlanceModifier.height(if (compact) 2.dp else 3.dp))
+        Spacer(GlanceModifier.height(2.dp))
         Box(
             modifier = GlanceModifier
                 .width(barWidthDp.dp)
@@ -2411,7 +2411,7 @@ private fun IndicatorChip(
 }
 
 /** Height reserved for the INMET warning banner (gap included). */
-internal fun inmetBannerHeightDp(compact: Boolean): Float = if (compact) 22f else 26f
+internal fun inmetBannerHeightDp(compact: Boolean): Float = if (compact) 20f else 24f
 
 /** One-line INMET warning, tinted with the warning colour published by INMET. */
 @Composable
@@ -2422,7 +2422,7 @@ private fun InmetBanner(text: String, colorArgb: Int?, onContainer: ColorProvide
             .fillMaxWidth()
             .background(ColorProvider(accent.copy(alpha = 0.30f)))
             .cornerRadius(10.dp)
-            .padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 4.dp),
+            .padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
