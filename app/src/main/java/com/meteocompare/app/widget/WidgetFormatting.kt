@@ -56,13 +56,8 @@ internal fun buildExtrasLine(data: WidgetData, units: WeatherUnits = WeatherUnit
         parts += "↝ ${units.speed(wind)}" + (data.currentWindCardinal?.let { " · $it" } ?: "")
     }
 
-    data.precipMm?.let { mm ->
-        val precip = buildString {
-            append("☂︎ ${units.rain(mm)}")
-            data.precipConfidencePct?.let { append(" ($it%)") }
-        }
-        parts += precip
-    }
+    // Personal build: no daily rain total / model agreement here — the
+    // 12-hour strip already shows the expected rain hour by hour.
 
     return parts.joinToString(" · ")
 }
