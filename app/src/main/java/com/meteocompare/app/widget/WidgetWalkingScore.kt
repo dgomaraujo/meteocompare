@@ -251,7 +251,12 @@ internal fun outdoorTip(
     // 4. Good now: say until when.
     if (good(0)) {
         val end = (1 until n).firstOrNull { !daylight(it) || !good(it) }
-        return if (end == null) "bom para sair nas próximas horas" else "bom para sair até ${day(end)}${label(times[end])}"
+        return when {
+            end == null -> "bom para sair nas próximas horas"
+            // The stretch only ends because night starts, not because the weather worsens.
+            !daylight(end) -> "bom para sair agora"
+            else -> "bom para sair até ${day(end)}${label(times[end])}"
+        }
     }
     // 5. Poor now: reason and next good stretch.
     val reason = when (mainOutdoorLimit(inputs[0])) {
