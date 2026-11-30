@@ -55,7 +55,7 @@ internal fun buildExtrasLine(data: WidgetData, units: WeatherUnits = WeatherUnit
     val bestScore = data.walkingBestScore
     val nowScore = data.walkingScoreNow
     if (bestLabel != null && bestScore != null && nowScore != null && bestScore > nowScore) {
-        parts += "caminhar melhor às $bestLabel"
+        parts += "melhor caminhar às $bestLabel"
     }
 
     // Personal build: no daily rain total / model agreement here — the
