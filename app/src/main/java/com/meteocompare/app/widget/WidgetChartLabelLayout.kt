@@ -43,6 +43,6 @@ internal fun widgetTwelveHourPresentation(
 ): WidgetTwelveHourPresentation = when {
     availableWidthDp < 120f -> WidgetTwelveHourPresentation.NARROW_SUMMARY
     // Personal build: the rain-only strip stays readable down to ~44 dp.
-    availableWidthDp < 215f || chartHeightDp < 44f -> WidgetTwelveHourPresentation.COMPACT_SUMMARY
+    availableWidthDp < 215f || chartHeightDp < 38f -> WidgetTwelveHourPresentation.COMPACT_SUMMARY
     else -> WidgetTwelveHourPresentation.CHART
 }

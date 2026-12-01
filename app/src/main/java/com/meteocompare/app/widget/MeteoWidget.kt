@@ -1225,9 +1225,11 @@ private fun ExtraLargeLayout(
         compactHeight -> 7f
         else -> 10f
     }
-    // Personal build: humidity and UV indicators under the header.
-    // Personal build: thermal-comfort line removed at the user's request.
-    val showIndicators = false
+    // Personal build: coloured indicators (humidity, UV, thermal comfort) and,
+    // below them, the formal guide text ("Piora às 9h · sol intenso").
+    val showIndicators = showCurrentConditions && !smallHeader && !veryCompact &&
+        (data.currentHumidityPct != null || data.currentUvIndex != null || data.walkingScoreNow != null)
+    val showGuide = showIndicators && data.outdoorTip != null
     // Personal build: INMET warning banner for Natal.
     val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
     val headerHeightBudgetDp = when {
@@ -1235,7 +1237,8 @@ private fun ExtraLargeLayout(
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
         else -> miniForecastHeaderHeightBudgetDp(compactHeight, actualShowExtras) +
             (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
-            (if (showIndicators) comfortLineHeightDp(compactHeight) else 0f) +
+            (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f) +
+            (if (showGuide) guideLineHeightDp(compactHeight) else 0f) +
             (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
@@ -1383,13 +1386,27 @@ private fun ExtraLargeLayout(
                 )
             }
             if (showIndicators) {
-                Spacer(GlanceModifier.height(COMFORT_LINE_GAP_DP.dp))
-                ComfortLine(
-                    data = data,
-                    onContainer = onContainer,
-                    onContainerMuted = onContainerMuted,
-                    compact = compactHeight
-                )
+                // One child for the parent column (Glance allows at most 10).
+                Column(modifier = GlanceModifier.fillMaxWidth()) {
+                    Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
+                    IndicatorRow(
+                        data = data,
+                        onContainer = onContainer,
+                        compact = compactHeight,
+                        rowWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f
+                    )
+                    if (showGuide) {
+                        Spacer(GlanceModifier.height(GUIDE_LINE_GAP_DP.dp))
+                        Text(
+                            text = data.outdoorTip.orEmpty(),
+                            style = TextStyle(
+                                color = onContainer,
+                                fontSize = (if (compactHeight) 10.sp else 11.sp).widgetScaled()
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
             if (showInmetBanner) {
                 Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
@@ -2328,7 +2345,7 @@ private fun IndicatorRow(
             add(IndicatorChipSpec("UV ${uv.roundToInt()} · ${UvCategory.of(uv).label}", (uv / 11.0).toFloat(), uvLevel(uv)))
         }
         data.walkingScoreNow?.let { score ->
-            add(IndicatorChipSpec("Conforto $score/10", score / 10f, walkingLevel(score)))
+            add(IndicatorChipSpec("Conf. térmico $score/10", score / 10f, walkingLevel(score)))
         }
     }
     if (chips.isEmpty()) return
@@ -2401,6 +2418,11 @@ private fun IndicatorChip(
 }
 
 internal const val COMFORT_LINE_GAP_DP = 6f
+
+internal const val GUIDE_LINE_GAP_DP = 3f
+
+/** Height reserved for the guide text under the indicators (gap included). */
+internal fun guideLineHeightDp(compact: Boolean): Float = if (compact) 15f else 17f
 
 /** Height reserved for the thermal-comfort line (gap included). */
 internal fun comfortLineHeightDp(compact: Boolean): Float = if (compact) 22f else 25f
