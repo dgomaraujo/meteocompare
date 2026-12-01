@@ -700,16 +700,14 @@ internal fun WidgetMinMaxWithApparent(
     minMaxSize: TextUnit,
     showApparent: Boolean
 ) {
-    val context = LocalContext.current
+    // Personal build: "Sensação de 29° · mín. 26° · máx. 30°".
+    val text = listOfNotNull(
+        data.apparentTemp?.takeIf { showApparent && it.isFinite() }?.let { "Sensação de ${units.temp(it)}" },
+        data.tempMin?.takeIf(Double::isFinite)?.let { "mín. ${units.temp(it)}" },
+        data.tempMax?.takeIf(Double::isFinite)?.let { "máx. ${units.temp(it)}" }
+    ).joinToString(" · ").ifEmpty { minMax }
     Text(
-        text = minMaxAndApparentText(
-            minMax = minMax,
-            apparentTemp = data.apparentTemp,
-            units = units,
-            // Personal build: Portuguese label regardless of the app language.
-            prefix = "Sensação de",
-            show = showApparent
-        ),
+        text = text,
         style = TextStyle(color = onContainerMuted, fontSize = (minMaxSize).widgetScaled()),
         maxLines = 1
     )
@@ -1226,8 +1224,7 @@ private fun ExtraLargeLayout(
         else -> 10f
     }
     // Personal build: humidity and UV indicators under the header.
-    val showIndicators = showCurrentConditions && !smallHeader && !veryCompact &&
-        (data.currentHumidityPct != null || data.currentUvIndex != null || data.walkingScoreNow != null)
+    val showIndicators = showCurrentConditions && !smallHeader && !veryCompact && data.walkingScoreNow != null
     // Personal build: INMET warning banner for Natal.
     val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
     val headerHeightBudgetDp = when {
@@ -1235,7 +1232,7 @@ private fun ExtraLargeLayout(
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
         else -> miniForecastHeaderHeightBudgetDp(compactHeight, actualShowExtras) +
             (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
-            (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f) +
+            (if (showIndicators) comfortLineHeightDp(compactHeight) else 0f) +
             (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
@@ -1390,12 +1387,12 @@ private fun ExtraLargeLayout(
                 )
             }
             if (showIndicators) {
-                Spacer(GlanceModifier.height(INDICATOR_ROW_GAP_DP.dp))
-                IndicatorRow(
+                Spacer(GlanceModifier.height(COMFORT_LINE_GAP_DP.dp))
+                ComfortLine(
                     data = data,
                     onContainer = onContainer,
-                    compact = compactHeight,
-                    rowWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f
+                    onContainerMuted = onContainerMuted,
+                    compact = compactHeight
                 )
             }
             if (showInmetBanner) {
@@ -2403,6 +2400,85 @@ private fun IndicatorChip(
                     .background(fill)
                     .cornerRadius(2.dp)
             ) {}
+        }
+    }
+}
+
+internal const val COMFORT_LINE_GAP_DP = 6f
+
+/** Height reserved for the thermal-comfort line (gap included). */
+internal fun comfortLineHeightDp(compact: Boolean): Float = if (compact) 22f else 25f
+
+/**
+ * "Conforto térmico 8/10 ▪▪▪▪▪▪▪▪▫▫  Piora às 9h · sol intenso"
+ * Score coloured by level, ten small segments, then the formal tip.
+ * Glance rows accept at most 10 children, so the segments are split in two rows of 5.
+ */
+@Composable
+private fun ComfortLine(
+    data: WidgetData,
+    onContainer: ColorProvider,
+    onContainerMuted: ColorProvider,
+    compact: Boolean
+) {
+    val score = data.walkingScoreNow ?: return
+    val night = LocalNightMode.current
+    val accent = levelColor(walkingLevel(score), night)
+    val filled = ColorProvider(accent)
+    val empty = ColorProvider(if (night) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f))
+    val textSize = if (compact) 10.sp else 11.sp
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Conforto térmico ",
+            style = TextStyle(color = onContainer, fontSize = textSize.widgetScaled()),
+            maxLines = 1
+        )
+        Text(
+            text = "$score",
+            style = TextStyle(
+                color = filled,
+                fontSize = (if (compact) 12.sp else 13.sp).widgetScaled(),
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = "/10",
+            style = TextStyle(color = onContainerMuted, fontSize = (if (compact) 9.sp else 10.sp).widgetScaled()),
+            maxLines = 1
+        )
+        Spacer(GlanceModifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ComfortSegments(from = 0, score = score, filled = filled, empty = empty)
+            ComfortSegments(from = 5, score = score, filled = filled, empty = empty)
+        }
+        data.outdoorTip?.let { tip ->
+            Spacer(GlanceModifier.width(6.dp))
+            Text(
+                text = tip,
+                style = TextStyle(color = onContainer, fontSize = textSize.widgetScaled()),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComfortSegments(from: Int, score: Int, filled: ColorProvider, empty: ColorProvider) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for (index in from until from + 5) {
+            Box(modifier = GlanceModifier.padding(end = 2.dp)) {
+                Box(
+                    modifier = GlanceModifier
+                        .width(5.dp)
+                        .height(5.dp)
+                        .background(if (index < score) filled else empty)
+                        .cornerRadius(1.5.dp)
+                ) {}
+            }
         }
     }
 }

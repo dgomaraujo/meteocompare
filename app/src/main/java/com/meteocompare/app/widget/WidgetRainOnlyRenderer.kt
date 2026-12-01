@@ -18,6 +18,7 @@ import kotlin.math.min
 internal object WidgetRainOnlyRenderer {
 
     private const val MIN_VISIBLE_MM = 0.05
+    private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
     private const val MIN_SCALE_MM = 2.0
 
     fun render(
@@ -100,8 +101,8 @@ internal object WidgetRainOnlyRenderer {
             pad
         } else {
             val titleBaseline = pad + titleSize
-            canvas.drawText("Chuva (mm) · próximas 12 h", pad, titleBaseline, titlePaint)
-            val totalText = if (anyRain) "total ${formatMm(total, locale)} mm" else "sem chuva"
+            canvas.drawText("Precipitação prevista (mm) · próximas 12 h", pad, titleBaseline, titlePaint)
+            val totalText = if (anyRain) "acumulado ${formatMm(total, PT_BR)} mm" else "sem precipitação"
             canvas.drawText(
                 totalText,
                 widthPx - pad - titleBoldPaint.measureText(totalText),
@@ -141,7 +142,7 @@ internal object WidgetRainOnlyRenderer {
                     barPaint
                 )
                 canvas.drawText(
-                    formatMm(mm, locale),
+                    formatMm(mm, PT_BR),
                     centerX,
                     axisY - barHeight - valueSize * 0.3f,
                     valuePaint
@@ -155,7 +156,7 @@ internal object WidgetRainOnlyRenderer {
         }
 
         if (!anyRain) {
-            val message = if (compactLayout) "Nenhuma chuva prevista nas próximas 12 h" else "Nenhuma chuva prevista"
+            val message = if (compactLayout) "Sem precipitação prevista nas próximas 12 h" else "Sem precipitação prevista"
             val messagePaint = Paint(titlePaint).apply {
                 textAlign = Paint.Align.CENTER
                 textSize = valueSize

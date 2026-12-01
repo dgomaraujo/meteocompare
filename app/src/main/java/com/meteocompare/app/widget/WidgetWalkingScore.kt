@@ -209,10 +209,30 @@ private fun isRainyHour(input: WalkingHourInput): Boolean =
 
 private const val GOOD_OUTDOOR_SCORE = 7
 
+private fun limitLabel(limit: OutdoorLimit?): String? = when (limit) {
+    OutdoorLimit.HEAT -> "calor intenso"
+    OutdoorLimit.UV -> "sol intenso"
+    OutdoorLimit.WIND -> "vento forte"
+    OutdoorLimit.RAIN -> "chuva"
+    OutdoorLimit.COLD -> "frio"
+    null -> null
+}
+
+/** "às 9h", "à 1h", "à 0h". */
+private fun atHour(hour: Int): String = when (hour) { 0, 1 -> "à ${hour}h"; else -> "às ${hour}h" }
+/** "das 16h", "da 1h". */
+private fun fromHour(hour: Int): String = when (hour) { 0, 1 -> "da ${hour}h"; else -> "das ${hour}h" }
+/** "as 9h", "a 1h" (used after "até"). */
+private fun untilHour(hour: Int): String = when (hour) { 0, 1 -> "a ${hour}h"; else -> "as ${hour}h" }
+
 /**
- * One short phrase (≤ ~30 characters) about going out in the next 12 hours:
- * rain now or soon, a good stretch ending, or why now is poor and when it improves.
- * Index 0 of every list is the current hour.
+ * Formal one-line tip about thermal comfort and rain in the next 12 hours,
+ * always with an exact (whole) hour. Index 0 of every list is the current hour.
+ *
+ *  - Chuva prevista até as 2h / Chuva persistente até as 9h
+ *  - Chuva entre 23h e 2h / Chuva a partir das 22h
+ *  - Piora às 9h · sol intenso / Estável até as 9h
+ *  - Melhora a partir das 16h / Sem melhora até as 9h · calor intenso
  */
 internal fun outdoorTip(
     inputs: List<WalkingHourInput>,
@@ -221,56 +241,72 @@ internal fun outdoorTip(
 ): String? {
     val n = minOf(inputs.size, scores.size, times.size)
     if (n == 0 || scores[0] == null) return null
-    val today = times[0].toLocalDate()
-    fun daylight(i: Int) = times[i].hour in WALKING_FIRST_HOUR..WALKING_LAST_HOUR
-    fun good(i: Int) = (scores[i] ?: 0) >= GOOD_OUTDOOR_SCORE && !isRainyHour(inputs[i])
-    fun label(time: java.time.ZonedDateTime) = "${time.hour}h"
-    fun day(i: Int) = if (times[i].toLocalDate() != today) "amanhã " else ""
-
-    /** First good daylight stretch starting at or after [from]: "16h–19h" (end = hour it stops). */
-    fun window(from: Int): String? {
-        val start = (from until n).firstOrNull { daylight(it) && good(it) } ?: return null
-        var last = start
-        while (last + 1 < n && daylight(last + 1) && good(last + 1)) last++
-        val endTime = times[last].plusHours(1)
-        return "${day(start)}${label(times[start])}–${label(endTime)}"
-    }
+    fun hour(i: Int) = times[i].hour
+    val horizonEnd = times[n - 1].plusHours(1).hour
+    fun rainy(i: Int) = isRainyHour(inputs[i])
+    fun score(i: Int) = scores[i] ?: 0
 
     // 1. Raining now.
-    if (isRainyHour(inputs[0])) {
-        val stop = (1 until n).firstOrNull { !isRainyHour(inputs[it]) }
-        return if (stop != null) "chuva agora · para ~${day(stop)}${label(times[stop])}" else "chuva nas próximas horas"
+    if (rainy(0)) {
+        val stop = (1 until n).firstOrNull { !rainy(it) }
+        return if (stop != null) "Chuva prevista até ${untilHour(hour(stop))}"
+        else "Chuva persistente até ${untilHour(horizonEnd)}"
     }
-    // 2. Night: point to the next good stretch.
-    if (!daylight(0)) {
-        return window(1)?.let { "melhor $it" }
+    // 2. Rain starting within the next 3 hours.
+    val start = (1..3).firstOrNull { it < n && rainy(it) }
+    if (start != null) {
+        val end = (start + 1 until n).firstOrNull { !rainy(it) }
+        return if (end != null) "Chuva entre ${hour(start)}h e ${hour(end)}h"
+        else "Chuva a partir ${fromHour(hour(start))}"
     }
-    // 3. Rain within the next 3 hours.
-    val rainSoon = (1..3).firstOrNull { it < n && isRainyHour(inputs[it]) }
-    if (rainSoon != null) return "chuva às ${label(times[rainSoon])} · saia antes"
-    // 4. Good now: say until when.
-    if (good(0)) {
-        val end = (1 until n).firstOrNull { !daylight(it) || !good(it) }
-        return when {
-            end == null -> "bom para sair nas próximas horas"
-            // The stretch only ends because night starts, not because the weather worsens.
-            !daylight(end) -> "bom para sair agora"
-            else -> "bom para sair até ${day(end)}${label(times[end])}"
+    // 3. Thermal comfort: when it changes, and why it gets worse.
+    if (score(0) >= GOOD_OUTDOOR_SCORE) {
+        val drop = (1 until n).firstOrNull { score(it) < GOOD_OUTDOOR_SCORE }
+            ?: return "Estável até ${untilHour(horizonEnd)}"
+        return listOfNotNull("Piora ${atHour(hour(drop))}", limitLabel(mainOutdoorLimit(inputs[drop])))
+            .joinToString(" · ")
+    }
+    val rise = (1 until n).firstOrNull { score(it) >= GOOD_OUTDOOR_SCORE }
+    return if (rise != null) "Melhora a partir ${fromHour(hour(rise))}"
+    else listOfNotNull("Sem melhora até ${untilHour(horizonEnd)}", limitLabel(mainOutdoorLimit(inputs[0])))
+        .joinToString(" · ")
+}
+
+// ─── Personal build: next sunrise / sunset ───────────────────────────────
+
+/**
+ * Next sunrise or sunset after [now], from Open-Meteo's daily data, with the
+ * local NOAA calculation as fallback. Returns e.g. "☀︎↑ 5h03" or "☀︎↓ 17h28".
+ */
+internal fun nextSunEventLabel(
+    forecast: com.meteocompare.app.domain.model.CityForecast,
+    now: java.time.Instant,
+    zone: java.time.ZoneId
+): String? {
+    val fromApi = forecast.seriesByModel.values.asSequence()
+        .map { series ->
+            series.daily.sunrise.filterNotNull().map { true to it } +
+                series.daily.sunset.filterNotNull().map { false to it }
+        }
+        .firstOrNull { it.isNotEmpty() }
+        .orEmpty()
+    val events = fromApi.ifEmpty {
+        val today = now.atZone(zone).toLocalDate()
+        listOf(today, today.plusDays(1)).flatMap { date ->
+            val times = com.meteocompare.app.domain.util.SolarTimes.compute(
+                latitude = forecast.city.latitude,
+                longitude = forecast.city.longitude,
+                date = date,
+                zone = zone
+            )
+            listOfNotNull(
+                times.sunrise?.let { true to date.atTime(it).atZone(zone).toInstant() },
+                times.sunset?.let { false to date.atTime(it).atZone(zone).toInstant() }
+            )
         }
     }
-    // 5. Poor now: reason and next good stretch.
-    val reason = when (mainOutdoorLimit(inputs[0])) {
-        OutdoorLimit.HEAT -> "calor"
-        OutdoorLimit.UV -> "sol forte"
-        OutdoorLimit.WIND -> "vento forte"
-        OutdoorLimit.COLD -> "frio"
-        OutdoorLimit.RAIN -> "chuva"
-        null -> null
-    }
-    window(1)?.let { return listOfNotNull(reason, "melhor $it").joinToString(" · ") }
-    val best = bestWalkingIndex(scores, times.map { it.hour })
-    if (best != null && best > 0 && (scores[best] ?: 0) > (scores[0] ?: 0)) {
-        return listOfNotNull(reason, "menos ruim às ${day(best)}${label(times[best])}").joinToString(" · ")
-    }
-    return reason?.let { "$it nas próximas horas" }
+    val next = events.filter { it.second.isAfter(now) }.minByOrNull { it.second } ?: return null
+    val local = next.second.atZone(zone)
+    val arrow = if (next.first) "↑" else "↓"
+    return "☀︎$arrow ${local.hour}h${"%02d".format(local.minute)}"
 }

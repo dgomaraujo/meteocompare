@@ -50,8 +50,10 @@ internal fun buildExtrasLine(data: WidgetData, units: WeatherUnits = WeatherUnit
         parts += (data.currentWindCardinal?.let { "$it " } ?: "") + units.speed(wind)
     }
 
-    // Personal build: short tip about going out in the next 12 hours.
-    data.outdoorTip?.let { parts += it }
+    // Personal build: humidity, UV and the next sunrise/sunset, same muted style.
+    data.currentHumidityPct?.let { parts += "Umidade $it%" }
+    data.currentUvIndex?.takeIf(Double::isFinite)?.let { parts += "UV ${kotlin.math.round(it).toInt()}" }
+    data.nextSunEvent?.let { parts += it }
 
     // Personal build: no daily rain total / model agreement here — the
     // 12-hour strip already shows the expected rain hour by hour.
