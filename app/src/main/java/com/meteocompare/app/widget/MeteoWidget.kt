@@ -2339,7 +2339,7 @@ private fun IndicatorRow(
         }
     }
     if (chips.isEmpty()) return
-    val gapDp = 6f
+    val gapDp = 12f
     val chipWidthDp = ((rowWidthDp - gapDp * (chips.size - 1)) / chips.size).coerceIn(60f, 150f)
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
@@ -2368,18 +2368,15 @@ private fun IndicatorChip(
     compact: Boolean,
     widthDp: Float
 ) {
-    val night = LocalNightMode.current
-    val bg = ColorProvider(accent.copy(alpha = if (night) 0.20f else 0.14f))
+    // Personal build: no tinted background behind the label, only the level bar.
     val track = ColorProvider(accent.copy(alpha = 0.30f))
     val fill = ColorProvider(accent)
-    val horizontalPaddingDp = 7f
+    val horizontalPaddingDp = 0f
     val barWidthDp = (widthDp - 2f * horizontalPaddingDp).roundToInt().coerceAtLeast(8)
     val fillWidthDp = (barWidthDp * spec.fraction.coerceIn(0f, 1f)).roundToInt().coerceIn(2, barWidthDp)
     Column(
         modifier = GlanceModifier
             .width(widthDp.dp)
-            .background(bg)
-            .cornerRadius(10.dp)
             .padding(horizontal = horizontalPaddingDp.dp, vertical = if (compact) 2.dp else 3.dp)
     ) {
         Text(
