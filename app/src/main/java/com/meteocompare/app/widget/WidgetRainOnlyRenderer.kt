@@ -59,7 +59,8 @@ internal object WidgetRainOnlyRenderer {
         val minBarArea = 14f * density
         // Short strip (e.g. when a warning banner is shown): no title row, the
         // bars get that space. The hour axis and per-hour values remain.
-        val compactLayout = heightPx < 72f * density
+        // No title row either when there is no rain: a single centred line says it.
+        val compactLayout = heightPx < 72f * density || !anyRain
         val titleBlock = if (compactLayout) 0f else titleSize * 1.3f
         val needed = 2f * pad + titleBlock + valueSize * 1.3f + labelSize * 1.3f + minBarArea + 2f * density
         if (needed > heightPx) {
@@ -156,7 +157,7 @@ internal object WidgetRainOnlyRenderer {
         }
 
         if (!anyRain) {
-            val message = if (compactLayout) "Sem precipitação prevista nas próximas 12 h" else "Sem precipitação prevista"
+            val message = "Sem precipitação prevista nas próximas 12 h"
             val messagePaint = Paint(titlePaint).apply {
                 textAlign = Paint.Align.CENTER
                 textSize = valueSize

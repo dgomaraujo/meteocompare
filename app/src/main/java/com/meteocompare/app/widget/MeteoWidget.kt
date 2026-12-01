@@ -31,7 +31,9 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -1318,8 +1320,8 @@ private fun ExtraLargeLayout(
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         data.cityName?.let {
-                            // Personal build: "Natal · Parcialmente nublado".
-                            Row(verticalAlignment = Alignment.Bottom) {
+                            // Personal build: "Natal · Parcialmente nublado" … "↻".
+                            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                                 Text(
                                     text = it,
                                     style = TextStyle(
@@ -1333,20 +1335,21 @@ private fun ExtraLargeLayout(
                                     ),
                                     maxLines = 1
                                 )
-                                conditionLabelPt(data.currentCondition, data.currentIsNight == true)?.let { label ->
-                                    Text(
-                                        text = " · $label",
-                                        style = TextStyle(
-                                            color = onContainer,
-                                            fontSize = (when {
-                                                veryCompact -> 10.sp
-                                                compactHeight -> 12.sp
-                                                else -> 14.sp
-                                            }).widgetScaled()
-                                        ),
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = conditionLabelPt(data.currentCondition, data.currentIsNight == true)
+                                        ?.let { " · $it" }.orEmpty(),
+                                    style = TextStyle(
+                                        color = onContainer,
+                                        fontSize = (when {
+                                            veryCompact -> 10.sp
+                                            compactHeight -> 12.sp
+                                            else -> 14.sp
+                                        }).widgetScaled()
+                                    ),
+                                    maxLines = 1,
+                                    modifier = GlanceModifier.defaultWeight()
+                                )
+                                WidgetManualRefreshButton(color = onContainerMuted)
                             }
                         }
                         WidgetMinMaxWithApparent(

@@ -80,6 +80,14 @@ internal object InmetWarningsSource {
             decode(encoded).filter { warning -> warning.end == null || warning.end.isAfter(now) }
         }
 
+    /** Forget the fetch time so the next load asks INMET again (cached warnings stay as fallback). */
+    fun invalidate(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("fetched_at_") }.forEach(editor::remove)
+        editor.apply()
+    }
+
     private fun fetch(geocode: String): List<InmetWarning> {
         val request = Request.Builder().url(FEED_URL).header("Accept", "application/json").build()
         val body = client.newCall(request).execute().use { response ->

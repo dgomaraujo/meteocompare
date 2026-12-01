@@ -423,13 +423,17 @@ private suspend fun loadWidgetDataInternal(
     val selectedEngine = prefsRepo.observeForecastEngine().first()
     val maxCacheAgeMs = interval.maxCacheAgeMs
 
+    // Personal build: "↻" on the widget forces a download right away.
+    val manualRefresh = ManualRefreshFlag.isPending(localizedContext)
     val result = entry.forecastRepository()
         .getCityForecastStream(
             city = city,
             models = enabledModels,
+            forceRefresh = manualRefresh,
             maxCacheAgeMs = maxCacheAgeMs
         )
         .awaitWidgetTerminalEmission()
+    if (manualRefresh && result is ApiResult.Success) ManualRefreshFlag.clear(localizedContext)
 
     return when (result) {
         is ApiResult.Success -> withContext(Dispatchers.Default) {
