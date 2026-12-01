@@ -1226,7 +1226,8 @@ private fun ExtraLargeLayout(
         else -> 10f
     }
     // Personal build: humidity and UV indicators under the header.
-    val showIndicators = showCurrentConditions && !smallHeader && !veryCompact && data.walkingScoreNow != null
+    // Personal build: thermal-comfort line removed at the user's request.
+    val showIndicators = false
     // Personal build: INMET warning banner for Natal.
     val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
     val headerHeightBudgetDp = when {
@@ -1292,15 +1293,7 @@ private fun ExtraLargeLayout(
                             )
                         }
                     }
-                    data.walkingScoreNow?.let {
-                        Spacer(GlanceModifier.width(4.dp))
-                        WalkingPill(
-                            score = it,
-                            bestLabel = data.walkingBestLabel,
-                            bestScore = data.walkingBestScore,
-                            compact = true
-                        )
-                    }
+                    // Personal build: no comfort pill in the small header either.
                 } else {
                     // Personal build: no weather icon in the header.
                     Text(
