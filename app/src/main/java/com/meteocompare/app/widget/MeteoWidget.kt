@@ -2292,7 +2292,7 @@ private fun WalkingPill(score: Int, bestLabel: String?, bestScore: Int?, compact
     ) {
         if (!compact) {
             Text(
-                text = "caminhada",
+                text = "conforto",
                 style = TextStyle(color = fg, fontSize = (9.sp).widgetScaled()),
                 maxLines = 1
             )
@@ -2335,7 +2335,7 @@ private fun IndicatorRow(
             add(IndicatorChipSpec("UV ${uv.roundToInt()} · ${UvCategory.of(uv).label}", (uv / 11.0).toFloat(), uvLevel(uv)))
         }
         data.walkingScoreNow?.let { score ->
-            add(IndicatorChipSpec("Caminhada $score/10", score / 10f, walkingLevel(score)))
+            add(IndicatorChipSpec("Conforto $score/10", score / 10f, walkingLevel(score)))
         }
     }
     if (chips.isEmpty()) return
