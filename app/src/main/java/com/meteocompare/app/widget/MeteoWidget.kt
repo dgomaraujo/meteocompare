@@ -1261,7 +1261,13 @@ private fun ExtraLargeLayout(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (smallHeader) {
-                    // Personal build: no weather icon in the header.
+                    WeatherGlyph(
+                        data.currentCondition,
+                        isNight = data.currentIsNight == true,
+                        sizeDp = 26,
+                        decision = data.currentConditionDecision
+                    )
+                    Spacer(GlanceModifier.width(5.dp))
                     Text(
                         text = formatTemp(data.currentTemp, units = units),
                         style = TextStyle(
@@ -1298,7 +1304,18 @@ private fun ExtraLargeLayout(
                     }
                     // Personal build: no comfort pill in the small header either.
                 } else {
-                    // Personal build: no weather icon in the header.
+                    // Personal build: weather icon back, a bit larger than upstream.
+                    WeatherGlyph(
+                        data.currentCondition,
+                        decision = data.currentConditionDecision,
+                        isNight = data.currentIsNight == true,
+                        sizeDp = when {
+                            veryCompact -> 32
+                            compactHeight -> 40
+                            else -> 48
+                        }
+                    )
+                    Spacer(GlanceModifier.width(if (veryCompact) 5.dp else 8.dp))
                     Text(
                         text = formatTemp(data.currentTemp, units = units),
                         style = TextStyle(
