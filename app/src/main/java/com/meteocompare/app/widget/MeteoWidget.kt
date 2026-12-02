@@ -1232,22 +1232,27 @@ private fun ExtraLargeLayout(
     val showGuide = showIndicators && data.outdoorTip != null
     // Personal build: INMET warning banner for Natal.
     val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
-    // Personal build: when "City · condition" does not fit beside ↻, the
-    // condition moves to its own line (e.g. "Jardim do Seridó" / "Poucas nuvens").
+    // Personal build: "↻ 19h40" lives at the end of the wind line when that
+    // line is shown; otherwise ↻ stays at the end of the title.
+    val refreshOnWindLine = actualShowExtras || showContextLine
+    // Personal build: the condition always follows the city on one line,
+    // abbreviated when needed ("Jd. do Seridó · Poucas nuvens").
     val titleSizes = headerTitleSizes(veryCompact, compactHeight)
     val systemFontScale = LocalContext.current.resources.configuration.fontScale
     val titleTextScale = LocalWidgetTextScale.current * (if (systemFontScale > 0f) systemFontScale else 1f)
-    val conditionText = conditionLabelPt(data.currentCondition, data.currentIsNight == true)
+    val conditionFull = conditionLabelPt(data.currentCondition, data.currentIsNight == true)
     val titleCity = data.cityName
-    val titleWraps = showCurrentConditions && !smallHeader && conditionText != null &&
-        titleCity != null && !headerTitleFitsOneLine(
+    val (titleCityText, titleConditionText) = if (titleCity != null && conditionFull != null) {
+        fitHeaderTitle(
             city = titleCity,
-            condition = conditionText,
+            condition = conditionFull,
             temperature = formatTemp(data.currentTemp, units = units),
             sizes = titleSizes,
             contentWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f,
-            textScale = titleTextScale
+            textScale = titleTextScale,
+            reserveRefreshButton = !refreshOnWindLine
         )
+    } else (titleCity.orEmpty() to conditionFull)
     val headerHeightBudgetDp = when {
         !showCurrentConditions -> 0f
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
@@ -1255,8 +1260,7 @@ private fun ExtraLargeLayout(
             (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
             (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f) +
             (if (showGuide) guideLineHeightDp(compactHeight) else 0f) +
-            (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f) +
-            (if (titleWraps) conditionLineHeightDp(titleSizes, titleTextScale) else 0f)
+            (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
         widgetHeightDp = heightDp,
@@ -1349,40 +1353,28 @@ private fun ExtraLargeLayout(
                     Spacer(GlanceModifier.width(if (veryCompact) 7.dp else 12.dp))
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
-                        data.cityName?.let { city ->
-                            val cityStyle = TextStyle(
-                                color = onContainer,
-                                fontSize = (titleSizes.citySp.sp).widgetScaled(),
-                                fontWeight = FontWeight.Medium
-                            )
-                            val conditionStyle = TextStyle(
-                                color = onContainer,
-                                fontSize = (titleSizes.conditionSp.sp).widgetScaled()
-                            )
-                            if (titleWraps) {
-                                // Personal build: "Jardim do Seridó" … "↻" / "Poucas nuvens".
-                                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                                    Text(
-                                        text = city,
-                                        style = cityStyle,
-                                        maxLines = 1,
-                                        modifier = GlanceModifier.defaultWeight()
-                                    )
-                                    WidgetManualRefreshButton(color = onContainerMuted)
-                                }
-                                Text(text = conditionText.orEmpty(), style = conditionStyle, maxLines = 1)
-                            } else {
-                                // Personal build: "Natal · Parcialmente nublado" … "↻".
-                                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                                    Text(text = city, style = cityStyle, maxLines = 1)
-                                    Text(
-                                        text = conditionText?.let { " · $it" }.orEmpty(),
-                                        style = conditionStyle,
-                                        maxLines = 1,
-                                        modifier = GlanceModifier.defaultWeight()
-                                    )
-                                    WidgetManualRefreshButton(color = onContainerMuted)
-                                }
+                        if (data.cityName != null) {
+                            // Personal build: "Natal · Parcialmente nublado" (abbreviated when needed).
+                            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = titleCityText,
+                                    style = TextStyle(
+                                        color = onContainer,
+                                        fontSize = (titleSizes.citySp.sp).widgetScaled(),
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = titleConditionText?.let { " · $it" }.orEmpty(),
+                                    style = TextStyle(
+                                        color = onContainer,
+                                        fontSize = (titleSizes.conditionSp.sp).widgetScaled()
+                                    ),
+                                    maxLines = 1,
+                                    modifier = GlanceModifier.defaultWeight()
+                                )
+                                if (!refreshOnWindLine) WidgetManualRefreshButton(color = onContainerMuted)
                             }
                         }
                         WidgetMinMaxWithApparent(
@@ -1397,15 +1389,14 @@ private fun ExtraLargeLayout(
                             },
                             showApparent = !veryCompact && widthDp >= 320f
                         )
-                        if (actualShowExtras && extrasLine.isNotEmpty()) {
+                        if (actualShowExtras) {
                             Spacer(GlanceModifier.height(1.dp))
-                            Text(
-                                text = extrasLine,
-                                style = TextStyle(
-                                    color = onContainerMuted,
-                                    fontSize = (if (compactHeight) 9.sp else 11.sp).widgetScaled()
-                                ),
-                                maxLines = 1
+                            WindLineWithRefresh(
+                                extrasLine = extrasLine,
+                                updatedLabel = data.lastUpdatedLabel,
+                                onContainer = onContainer,
+                                onContainerMuted = onContainerMuted,
+                                fontSizeSp = if (compactHeight) 9f else 11f
                             )
                         }
                     }
@@ -1416,10 +1407,12 @@ private fun ExtraLargeLayout(
                 // A second, full-width line avoids truncating the 305dp
                 // header's wind and precipitation behind the confidence pill.
                 Spacer(GlanceModifier.height(2.dp))
-                Text(
-                    text = extrasLine,
-                    style = TextStyle(color = onContainerMuted, fontSize = (10.sp).widgetScaled()),
-                    maxLines = 1
+                WindLineWithRefresh(
+                    extrasLine = extrasLine,
+                    updatedLabel = data.lastUpdatedLabel,
+                    onContainer = onContainer,
+                    onContainerMuted = onContainerMuted,
+                    fontSizeSp = 10f
                 )
             }
             if (showIndicators) {
@@ -2312,6 +2305,35 @@ private fun ConfidencePill(percent: Int, compact: Boolean = false) {
 // ─── Personal build: walking score and humidity/UV indicators ───────────
 
 internal const val INDICATOR_ROW_GAP_DP = 4f
+
+/**
+ * Personal build: "↖ 18 km/h · ☀︎↓ 17h31 · ↻ 19h40" — the refresh button with
+ * the time of the last download closes the wind line.
+ */
+@Composable
+private fun WindLineWithRefresh(
+    extrasLine: String,
+    updatedLabel: String?,
+    onContainer: ColorProvider,
+    onContainerMuted: ColorProvider,
+    fontSizeSp: Float
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (extrasLine.isNotEmpty()) {
+            Text(
+                text = "$extrasLine · ",
+                style = TextStyle(color = onContainerMuted, fontSize = (fontSizeSp.sp).widgetScaled()),
+                maxLines = 1
+            )
+        }
+        WidgetRefreshWithTime(
+            updatedLabel = updatedLabel,
+            iconColor = onContainer,
+            textColor = onContainerMuted,
+            fontSizeSp = fontSizeSp
+        )
+    }
+}
 
 /** Height reserved for the humidity/UV row (gap included). */
 internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 25f else 29f

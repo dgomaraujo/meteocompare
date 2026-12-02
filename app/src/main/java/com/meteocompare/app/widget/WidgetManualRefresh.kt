@@ -8,6 +8,8 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Row
 import androidx.glance.layout.padding
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -59,4 +61,36 @@ internal fun WidgetManualRefreshButton(color: ColorProvider) {
             .padding(start = 12.dp, end = 2.dp, top = 0.dp, bottom = 0.dp),
         maxLines = 1
     )
+}
+
+/**
+ * Personal build: "↻ 19h40" at the end of the wind line — the time the
+ * forecast was last downloaded; tapping it refreshes now.
+ */
+@Composable
+internal fun WidgetRefreshWithTime(
+    updatedLabel: String?,
+    iconColor: ColorProvider,
+    textColor: ColorProvider,
+    fontSizeSp: Float
+) {
+    Row(
+        modifier = GlanceModifier
+            .clickable(actionRunCallback<WidgetManualRefreshAction>())
+            .padding(start = 2.dp, end = 6.dp, top = 0.dp, bottom = 0.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "↻",
+            style = TextStyle(color = iconColor, fontSize = ((fontSizeSp + 2f).sp).widgetScaled()),
+            maxLines = 1
+        )
+        if (!updatedLabel.isNullOrBlank()) {
+            Text(
+                text = " $updatedLabel",
+                style = TextStyle(color = textColor, fontSize = (fontSizeSp.sp).widgetScaled()),
+                maxLines = 1
+            )
+        }
+    }
 }

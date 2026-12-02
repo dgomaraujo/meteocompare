@@ -167,6 +167,8 @@ internal data class WidgetData(
     val outdoorTip: String? = null,
     /** Next sunrise or sunset, e.g. "☀︎↑ 5h03" / "☀︎↓ 17h28". */
     val nextSunEvent: String? = null,
+    /** When the forecast was last downloaded, local time, e.g. "19h40". */
+    val lastUpdatedLabel: String? = null,
     /** INMET warning banner for Natal (text and ARGB colour), when one applies. */
     val inmetBannerText: String? = null,
     val inmetBannerColor: Int? = null
@@ -645,6 +647,8 @@ private suspend fun loadWidgetDataInternal(
                 walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) },
                 outdoorTip = outdoorTip(walkingInputs, walkingScores, walkingLocalTimes),
                 nextSunEvent = nextSunEventLabel(forecast, currentInstant, walkingZone),
+                lastUpdatedLabel = (forecast.fetchedAt ?: currentInstant).atZone(walkingZone)
+                    .let { "${it.hour}h${"%02d".format(it.minute)}" },
                 inmetBannerText = inmet?.first,
                 inmetBannerColor = inmet?.second
             )
