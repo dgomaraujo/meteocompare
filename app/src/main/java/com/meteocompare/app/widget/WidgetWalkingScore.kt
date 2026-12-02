@@ -3,11 +3,12 @@ package com.meteocompare.app.widget
 import kotlin.math.roundToInt
 
 /**
- * Personal build: "is it a good time for a walk?" score (0–10).
+ * Personal build: thermal-comfort score (0–10), calibrated for Natal/RN.
  *
- * Starts from 10 and subtracts penalties for heat/cold (apparent temperature),
- * rain, UV and strong wind. Humidity is already reflected in the apparent
- * temperature, so it is not penalised twice.
+ * Starts from 10 and subtracts points for heat/cold (apparent temperature) and
+ * UV; the wind adds or subtracts points (the more ventilated, the better).
+ * Rain is not counted: in Natal it usually cools the air. Humidity is already
+ * reflected in the apparent temperature, so it is not penalised twice.
  */
 internal data class WalkingHourInput(
     val apparentTempC: Double?,
@@ -24,16 +25,13 @@ internal fun walkingScore(input: WalkingHourInput): Int? {
 }
 
 /**
- * Points taken off the 10-point thermal-comfort score, calibrated for Natal/RN.
+ * Points taken off the 10-point thermal-comfort score (negative = bonus).
  *
  * Heat follows the UTCI heat-stress bands (moderate 26–32, strong 32–38,
  * very strong 38–46 °C) with +1 °C of acclimatisation for a hot-humid city:
  *   ≤ 27° → 0 · 27–32° → 0.6/° (−3 at 32°) · 32–38° → 0.83/° (−8 at 38°) · 38–40° → 1/° (−10 at 40°).
- * Rain: ≥ 2 mm −6 · 0.5–1.9 mm −4 · 0.1–0.4 mm −2 · otherwise chance ≥ 70 % −2, 40–69 % −1.
- * UV (milder than before, the sun already weighs on the apparent temperature):
- *   3–5 −0.5 · 6–7 −1 · 8–10 −2 · ≥ 11 −3.
- * Wind (the SE trade wind cools): 40–49 km/h −1 · ≥ 50 km/h −2.
- * Humidity is not counted separately: it is already in the apparent temperature.
+ * UV: 3–5 −0.5 · 6–7 −1 · 8–10 −2 · ≥ 11 −3.
+ * Wind: see [windPenalty]. Rain is not part of the score.
  */
 internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double>? {
     val feels = input.apparentTempC?.takeIf(Double::isFinite)
@@ -46,16 +44,6 @@ internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double
         else -> (8.0 + (feels - 38.0)).coerceAtMost(10.0)
     }
     val cold = if (feels < 16.0) ((16.0 - feels) * 0.4).coerceAtMost(4.0) else 0.0
-    val mm = input.precipMm?.takeIf(Double::isFinite) ?: 0.0
-    val probability = input.precipProbabilityPct ?: 0
-    val rain = when {
-        mm >= 2.0 -> 6.0
-        mm >= 0.5 -> 4.0
-        mm >= 0.1 -> 2.0
-        probability >= 70 -> 2.0
-        probability >= 40 -> 1.0
-        else -> 0.0
-    }
     val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
     val uv = when {
         uvIndex >= 11.0 -> 3.0
@@ -64,19 +52,47 @@ internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double
         uvIndex >= 3.0 -> 0.5
         else -> 0.0
     }
-    val windKmh = input.windKmh?.takeIf(Double::isFinite) ?: 0.0
-    val wind = when {
-        windKmh >= 50.0 -> 2.0
-        windKmh >= 40.0 -> 1.0
-        else -> 0.0
-    }
+    // Unknown wind is neutral (never treated as still air).
+    val wind = input.windKmh?.takeIf(Double::isFinite)?.let { windPenalty(it, feels) } ?: 0.0
     return mapOf(
         OutdoorLimit.HEAT to heat,
         OutdoorLimit.COLD to cold,
-        OutdoorLimit.RAIN to rain,
         OutdoorLimit.UV to uv,
         OutdoorLimit.WIND to wind
     )
+}
+
+/**
+ * Wind: the more ventilated, the better. Above 30° of apparent temperature the
+ * body cools almost only by sweating, which needs moving air, so weak wind
+ * weighs more. Values as shown on screen (whole km/h and degrees); the table
+ * is in score points (− loses, + gains).
+ *
+ *   km/h      sensação ≤ 29°   sensação ≥ 30°
+ *   < 6            −2              −3.5
+ *   6–11           −1              −2.5
+ *   12–15           0              −1
+ *   16–19           0               0
+ *   20–24          +1              +1
+ *   25–29          +1.5            +1.5
+ *   30–44          +2              +2
+ *   ≥ 45            0 (strong wind is no longer pleasant)
+ *
+ * Returns points taken off (negative = bonus).
+ */
+internal fun windPenalty(windKmh: Double, apparentTempC: Double): Double {
+    val kmh = windKmh.roundToInt()
+    val hot = apparentTempC.roundToInt() >= 30
+    return when {
+        kmh >= 45 -> 0.0
+        kmh >= 30 -> -2.0
+        kmh >= 25 -> -1.5
+        kmh >= 20 -> -1.0
+        kmh >= 16 -> 0.0
+        kmh >= 12 -> if (hot) 1.0 else 0.0
+        kmh >= 6 -> if (hot) 2.5 else 1.0
+        else -> if (hot) 3.5 else 2.0
+    }
 }
 
 /** Hours (local) considered for the "best time to walk" suggestion. */
@@ -195,9 +211,9 @@ internal fun conditionLabelPt(
 
 // ─── Personal build: short outdoor tip for the next 12 hours ────────────
 
-internal enum class OutdoorLimit { HEAT, COLD, RAIN, UV, WIND }
+internal enum class OutdoorLimit { HEAT, COLD, UV, WIND }
 
-/** The factor that takes the most points off this hour, when it matters (≥ 1 point). */
+/** The factor that takes the most points off this hour, when it matters (≥ 1 point; bonuses never count). */
 internal fun mainOutdoorLimit(input: WalkingHourInput): OutdoorLimit? {
     val penalties = comfortPenalties(input) ?: return null
     val worst = penalties.maxByOrNull { it.value } ?: return null
@@ -212,8 +228,7 @@ private const val GOOD_OUTDOOR_SCORE = 7
 private fun limitLabel(limit: OutdoorLimit?): String? = when (limit) {
     OutdoorLimit.HEAT -> "calor intenso"
     OutdoorLimit.UV -> "sol intenso"
-    OutdoorLimit.WIND -> "vento forte"
-    OutdoorLimit.RAIN -> "chuva"
+    OutdoorLimit.WIND -> "ar parado"
     OutdoorLimit.COLD -> "frio"
     null -> null
 }
