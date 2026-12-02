@@ -43,7 +43,13 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug
+          # Google's Maven repository fails now and then: retry before giving up.
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon :app:assembleDebug && exit 0
+            echo "Build attempt $attempt failed; retrying in 60 s"
+            sleep 60
+          done
+          exit 1
 
       - name: Rename APK
         run: |
