@@ -1,8 +1,10 @@
 package com.meteocompare.app.widget
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +16,7 @@ import okhttp3.Request
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Personal build: INMET severe-weather warnings ("avisos meteorológicos") for
@@ -56,35 +59,60 @@ internal object InmetWarningsSource {
     }
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    private const val FAILURE_BACKOFF_MS = 20L * 60L * 1000L
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = AtomicBoolean(false)
+
     /**
-     * Warnings for [geocode] that are still in force at [now] (local time).
-     * Uses a one-hour cache; on network failure, falls back to the last cache.
+     * Warnings already on the device for [geocode], still in force at [now].
+     * Never touches the network, so the widget never waits for INMET.
      */
-    suspend fun warningsFor(context: Context, geocode: String, now: LocalDateTime): List<InmetWarning> =
-        withContext(Dispatchers.IO) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val key = "warnings_$geocode"
-            val fetchedAt = prefs.getLong("fetched_at_$geocode", 0L)
-            val cached = prefs.getString(key, null)
-            val isFresh = System.currentTimeMillis() - fetchedAt < CACHE_MS
-            val encoded = if (isFresh && cached != null) {
-                cached
-            } else {
-                runCatching { encode(fetch(geocode)) }.getOrNull()?.also { fresh ->
+    fun cachedWarnings(context: Context, geocode: String, now: LocalDateTime): List<InmetWarning> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return decode(prefs.getString("warnings_$geocode", null).orEmpty())
+            .filter { warning -> warning.end == null || warning.end.isAfter(now) }
+    }
+
+    /**
+     * Downloads the INMET feed in the background when the copy on the device is
+     * older than one hour (20 min pause after a failure). When the warnings for
+     * [geocode] change, the widget is redrawn with the new data.
+     */
+    fun refreshIfStale(context: Context, geocode: String) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - prefs.getLong("fetched_at_$geocode", 0L) < CACHE_MS) return
+        if (nowMs - prefs.getLong("failed_at_$geocode", 0L) < FAILURE_BACKOFF_MS) return
+        if (!inFlight.compareAndSet(false, true)) return
+        backgroundScope.launch {
+            try {
+                val key = "warnings_$geocode"
+                val before = prefs.getString(key, null)
+                val fresh = runCatching { encode(fetch(geocode)) }.getOrNull()
+                if (fresh != null) {
                     prefs.edit()
                         .putString(key, fresh)
                         .putLong("fetched_at_$geocode", System.currentTimeMillis())
+                        .remove("failed_at_$geocode")
                         .apply()
-                } ?: cached.orEmpty()
+                    if (fresh != before.orEmpty()) WidgetRefreshScheduler.triggerImmediateRefresh(appContext)
+                } else {
+                    prefs.edit().putLong("failed_at_$geocode", System.currentTimeMillis()).apply()
+                }
+            } finally {
+                inFlight.set(false)
             }
-            decode(encoded).filter { warning -> warning.end == null || warning.end.isAfter(now) }
         }
+    }
 
-    /** Forget the fetch time so the next load asks INMET again (cached warnings stay as fallback). */
+    /** Manual refresh: forget fetch/failure times so the next load asks INMET again. */
     fun invalidate(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = prefs.edit()
-        prefs.all.keys.filter { it.startsWith("fetched_at_") }.forEach(editor::remove)
+        prefs.all.keys
+            .filter { it.startsWith("fetched_at_") || it.startsWith("failed_at_") }
+            .forEach { editor.remove(it) }
         editor.apply()
     }
 

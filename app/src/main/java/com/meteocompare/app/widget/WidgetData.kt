@@ -555,7 +555,10 @@ private suspend fun loadWidgetDataInternal(
                 )
             }.orEmpty()
             // ─── Personal build: humidity, UV and walking score ───────────
-            val uvForecast = runSuspendCatching { entry.uvIndexRepository().get(forecast.city) }.getOrNull()
+            // Wait at most 5 s for UV; the repository keeps fetching and caches the result.
+            val uvForecast = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                runSuspendCatching { entry.uvIndexRepository().get(forecast.city) }.getOrNull()
+            }
             val walkingHours = miniForecast ?: runCatching {
                 ForecastAggregates.next12h(
                     forecast = forecast,
@@ -567,8 +570,10 @@ private suspend fun loadWidgetDataInternal(
             val walkingZone = resolveZoneOrUtc(effectiveTimezone)
             val inmet = if (forecast.city.name.equals("Natal", ignoreCase = true)) {
                 val localNow = java.time.LocalDateTime.now(walkingZone)
-                runSuspendCatching {
-                    InmetWarningsSource.warningsFor(localizedContext, InmetWarningsSource.NATAL_GEOCODE, localNow)
+                // Never wait for INMET: show what is on the device, update in background.
+                InmetWarningsSource.refreshIfStale(localizedContext, InmetWarningsSource.NATAL_GEOCODE)
+                runCatching {
+                    InmetWarningsSource.cachedWarnings(localizedContext, InmetWarningsSource.NATAL_GEOCODE, localNow)
                 }.getOrNull()?.let { inmetBanner(it, localNow) }
             } else null
             val walkingInputs: List<WalkingHourInput> = walkingHours?.let { hours ->
