@@ -19,51 +19,64 @@ internal data class WalkingHourInput(
 )
 
 internal fun walkingScore(input: WalkingHourInput): Int? {
+    val penalties = comfortPenalties(input) ?: return null
+    return (10.0 - penalties.values.sum()).roundToInt().coerceIn(0, 10)
+}
+
+/**
+ * Points taken off the 10-point thermal-comfort score, calibrated for Natal/RN.
+ *
+ * Heat follows the UTCI heat-stress bands (moderate 26–32, strong 32–38,
+ * very strong 38–46 °C) with +1 °C of acclimatisation for a hot-humid city:
+ *   ≤ 27° → 0 · 27–32° → 0.6/° (−3 at 32°) · 32–38° → 0.83/° (−8 at 38°) · 38–40° → 1/° (−10 at 40°).
+ * Rain: ≥ 2 mm −6 · 0.5–1.9 mm −4 · 0.1–0.4 mm −2 · otherwise chance ≥ 70 % −2, 40–69 % −1.
+ * UV (milder than before, the sun already weighs on the apparent temperature):
+ *   3–5 −0.5 · 6–7 −1 · 8–10 −2 · ≥ 11 −3.
+ * Wind (the SE trade wind cools): 40–49 km/h −1 · ≥ 50 km/h −2.
+ * Humidity is not counted separately: it is already in the apparent temperature.
+ */
+internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double>? {
     val feels = input.apparentTempC?.takeIf(Double::isFinite)
         ?: input.tempC?.takeIf(Double::isFinite)
         ?: return null
-
-    var penalty = 0.0
-
-    // Thermal comfort for a brisk walk: ideal apparent temperature 16–26 °C.
-    penalty += when {
-        feels > 26.0 -> ((feels - 26.0) * 0.6).coerceAtMost(6.0)
-        feels < 16.0 -> ((16.0 - feels) * 0.4).coerceAtMost(4.0)
-        else -> 0.0
+    val heat = when {
+        feels <= 27.0 -> 0.0
+        feels <= 32.0 -> (feels - 27.0) * 0.6
+        feels <= 38.0 -> 3.0 + (feels - 32.0) * (5.0 / 6.0)
+        else -> (8.0 + (feels - 38.0)).coerceAtMost(10.0)
     }
-
-    // Rain: amount first, otherwise probability.
+    val cold = if (feels < 16.0) ((16.0 - feels) * 0.4).coerceAtMost(4.0) else 0.0
     val mm = input.precipMm?.takeIf(Double::isFinite) ?: 0.0
     val probability = input.precipProbabilityPct ?: 0
-    penalty += when {
+    val rain = when {
         mm >= 2.0 -> 6.0
         mm >= 0.5 -> 4.0
         mm >= 0.1 -> 2.0
-        probability >= 70 -> 3.0
-        probability >= 40 -> 1.5
-        probability >= 20 -> 0.5
+        probability >= 70 -> 2.0
+        probability >= 40 -> 1.0
         else -> 0.0
     }
-
-    // UV (WHO scale).
-    val uv = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
-    penalty += when {
-        uv >= 11.0 -> 5.0
-        uv >= 8.0 -> 4.0
-        uv >= 6.0 -> 2.5
-        uv >= 3.0 -> 1.0
+    val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
+    val uv = when {
+        uvIndex >= 11.0 -> 3.0
+        uvIndex >= 8.0 -> 2.0
+        uvIndex >= 6.0 -> 1.0
+        uvIndex >= 3.0 -> 0.5
         else -> 0.0
     }
-
-    // Wind.
-    val wind = input.windKmh?.takeIf(Double::isFinite) ?: 0.0
-    penalty += when {
-        wind >= 40.0 -> 2.0
-        wind >= 28.0 -> 1.0
+    val windKmh = input.windKmh?.takeIf(Double::isFinite) ?: 0.0
+    val wind = when {
+        windKmh >= 50.0 -> 2.0
+        windKmh >= 40.0 -> 1.0
         else -> 0.0
     }
-
-    return (10.0 - penalty).roundToInt().coerceIn(0, 10)
+    return mapOf(
+        OutdoorLimit.HEAT to heat,
+        OutdoorLimit.COLD to cold,
+        OutdoorLimit.RAIN to rain,
+        OutdoorLimit.UV to uv,
+        OutdoorLimit.WIND to wind
+    )
 }
 
 /** Hours (local) considered for the "best time to walk" suggestion. */
@@ -125,13 +138,16 @@ internal fun uvLevel(uv: Double): IndicatorLevel = when (UvCategory.of(uv)) {
 }
 
 /** Relative humidity: 40–70 % comfortable, drier or more humid gets warmer colours. */
+/**
+ * Relative humidity: only dry air has a direct effect on the body (mucosa, eyes,
+ * airways). High humidity matters only with heat, and that is already in the
+ * apparent temperature, so it stays green.
+ */
 internal fun humidityLevel(percent: Int): IndicatorLevel = when {
     percent <= 20 -> IndicatorLevel.BAD
     percent <= 30 -> IndicatorLevel.POOR
     percent < 40 -> IndicatorLevel.FAIR
-    percent <= 70 -> IndicatorLevel.GOOD
-    percent <= 85 -> IndicatorLevel.FAIR
-    else -> IndicatorLevel.POOR
+    else -> IndicatorLevel.GOOD
 }
 
 /** Walking score 0–10. */
@@ -183,23 +199,7 @@ internal enum class OutdoorLimit { HEAT, COLD, RAIN, UV, WIND }
 
 /** The factor that takes the most points off this hour, when it matters (≥ 1 point). */
 internal fun mainOutdoorLimit(input: WalkingHourInput): OutdoorLimit? {
-    val feels = input.apparentTempC?.takeIf(Double::isFinite) ?: input.tempC?.takeIf(Double::isFinite)
-    val mm = input.precipMm?.takeIf(Double::isFinite) ?: 0.0
-    val probability = input.precipProbabilityPct ?: 0
-    val uv = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
-    val wind = input.windKmh?.takeIf(Double::isFinite) ?: 0.0
-    val penalties = mapOf(
-        OutdoorLimit.HEAT to (feels?.let { if (it > 26.0) ((it - 26.0) * 0.6).coerceAtMost(6.0) else 0.0 } ?: 0.0),
-        OutdoorLimit.COLD to (feels?.let { if (it < 16.0) ((16.0 - it) * 0.4).coerceAtMost(4.0) else 0.0 } ?: 0.0),
-        OutdoorLimit.RAIN to when {
-            mm >= 2.0 -> 6.0; mm >= 0.5 -> 4.0; mm >= 0.1 -> 2.0
-            probability >= 70 -> 3.0; probability >= 40 -> 1.5; else -> 0.0
-        },
-        OutdoorLimit.UV to when {
-            uv >= 11.0 -> 5.0; uv >= 8.0 -> 4.0; uv >= 6.0 -> 2.5; uv >= 3.0 -> 1.0; else -> 0.0
-        },
-        OutdoorLimit.WIND to when { wind >= 40.0 -> 2.0; wind >= 28.0 -> 1.0; else -> 0.0 }
-    )
+    val penalties = comfortPenalties(input) ?: return null
     val worst = penalties.maxByOrNull { it.value } ?: return null
     return worst.key.takeIf { worst.value >= 1.0 }
 }
