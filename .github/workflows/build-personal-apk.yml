@@ -40,14 +40,27 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0"
 
+      - name: Check Google Maven
+        continue-on-error: true
+        run: |
+          for u in \
+            https://dl.google.com/dl/android/maven2/com/android/application/com.android.application.gradle.plugin/9.4.1/com.android.application.gradle.plugin-9.4.1.pom \
+            https://maven.google.com/web/index.html; do
+            curl -sS -o /dev/null -w "%{http_code} %{time_total}s $u\n" --max-time 30 "$u" || echo "curl failed: $u"
+          done
+
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
           # Google's Maven repository fails now and then: retry before giving up.
           for attempt in 1 2 3; do
-            ./gradlew --no-daemon :app:assembleDebug && exit 0
-            echo "Build attempt $attempt failed; retrying in 60 s"
-            sleep 60
+            if [ "$attempt" -eq 1 ]; then
+              ./gradlew --no-daemon :app:assembleDebug && exit 0
+            else
+              ./gradlew --no-daemon --refresh-dependencies :app:assembleDebug && exit 0
+            fi
+            echo "Build attempt $attempt failed; retrying in 90 s"
+            sleep 90
           done
           exit 1
 
