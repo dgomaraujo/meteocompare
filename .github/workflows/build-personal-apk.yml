@@ -53,14 +53,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           # Google's Maven repository fails now and then: retry before giving up.
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             if [ "$attempt" -eq 1 ]; then
               ./gradlew --no-daemon :app:assembleDebug && exit 0
             else
               ./gradlew --no-daemon --refresh-dependencies :app:assembleDebug && exit 0
             fi
-            echo "Build attempt $attempt failed; retrying in 90 s"
-            sleep 90
+            echo "::warning::Build attempt $attempt failed; details:"
+            ./gradlew --no-daemon --info help 2>&1 | grep -iE "could not (get|head|resolve)|status code|timed out|connection" | head -20 || true
+            sleep 120
           done
           exit 1
 
