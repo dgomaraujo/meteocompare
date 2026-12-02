@@ -1232,6 +1232,22 @@ private fun ExtraLargeLayout(
     val showGuide = showIndicators && data.outdoorTip != null
     // Personal build: INMET warning banner for Natal.
     val showInmetBanner = showCurrentConditions && !smallHeader && data.inmetBannerText != null
+    // Personal build: when "City · condition" does not fit beside ↻, the
+    // condition moves to its own line (e.g. "Jardim do Seridó" / "Poucas nuvens").
+    val titleSizes = headerTitleSizes(veryCompact, compactHeight)
+    val systemFontScale = LocalContext.current.resources.configuration.fontScale
+    val titleTextScale = LocalWidgetTextScale.current * (if (systemFontScale > 0f) systemFontScale else 1f)
+    val conditionText = conditionLabelPt(data.currentCondition, data.currentIsNight == true)
+    val titleCity = data.cityName
+    val titleWraps = showCurrentConditions && !smallHeader && conditionText != null &&
+        titleCity != null && !headerTitleFitsOneLine(
+            city = titleCity,
+            condition = conditionText,
+            temperature = formatTemp(data.currentTemp, units = units),
+            sizes = titleSizes,
+            contentWidthDp = widthDp - 2f * rootHorizontalInsetDp - 4f,
+            textScale = titleTextScale
+        )
     val headerHeightBudgetDp = when {
         !showCurrentConditions -> 0f
         smallHeader -> COMPACT_FORECAST_HEADER_HEIGHT_DP
@@ -1239,7 +1255,8 @@ private fun ExtraLargeLayout(
             (if (showContextLine) FORECAST_CONTEXT_LINE_HEIGHT_DP else 0f) +
             (if (showIndicators) indicatorRowHeightDp(compactHeight) else 0f) +
             (if (showGuide) guideLineHeightDp(compactHeight) else 0f) +
-            (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f)
+            (if (showInmetBanner) inmetBannerHeightDp(compactHeight) else 0f) +
+            (if (titleWraps) conditionLineHeightDp(titleSizes, titleTextScale) else 0f)
     }
     val forecastCardHeightDp = forecastBottomStripAvailableHeightDp(
         widgetHeightDp = heightDp,
@@ -1332,37 +1349,40 @@ private fun ExtraLargeLayout(
                     Spacer(GlanceModifier.width(if (veryCompact) 7.dp else 12.dp))
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
-                        data.cityName?.let {
-                            // Personal build: "Natal · Parcialmente nublado" … "↻".
-                            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = it,
-                                    style = TextStyle(
-                                        color = onContainer,
-                                        fontSize = (when {
-                                            veryCompact -> 11.sp
-                                            compactHeight -> 14.sp
-                                            else -> 16.sp
-                                        }).widgetScaled(),
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = conditionLabelPt(data.currentCondition, data.currentIsNight == true)
-                                        ?.let { " · $it" }.orEmpty(),
-                                    style = TextStyle(
-                                        color = onContainer,
-                                        fontSize = (when {
-                                            veryCompact -> 10.sp
-                                            compactHeight -> 12.sp
-                                            else -> 14.sp
-                                        }).widgetScaled()
-                                    ),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
-                                WidgetManualRefreshButton(color = onContainerMuted)
+                        data.cityName?.let { city ->
+                            val cityStyle = TextStyle(
+                                color = onContainer,
+                                fontSize = (titleSizes.citySp.sp).widgetScaled(),
+                                fontWeight = FontWeight.Medium
+                            )
+                            val conditionStyle = TextStyle(
+                                color = onContainer,
+                                fontSize = (titleSizes.conditionSp.sp).widgetScaled()
+                            )
+                            if (titleWraps) {
+                                // Personal build: "Jardim do Seridó" … "↻" / "Poucas nuvens".
+                                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = city,
+                                        style = cityStyle,
+                                        maxLines = 1,
+                                        modifier = GlanceModifier.defaultWeight()
+                                    )
+                                    WidgetManualRefreshButton(color = onContainerMuted)
+                                }
+                                Text(text = conditionText.orEmpty(), style = conditionStyle, maxLines = 1)
+                            } else {
+                                // Personal build: "Natal · Parcialmente nublado" … "↻".
+                                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                                    Text(text = city, style = cityStyle, maxLines = 1)
+                                    Text(
+                                        text = conditionText?.let { " · $it" }.orEmpty(),
+                                        style = conditionStyle,
+                                        maxLines = 1,
+                                        modifier = GlanceModifier.defaultWeight()
+                                    )
+                                    WidgetManualRefreshButton(color = onContainerMuted)
+                                }
                             }
                         }
                         WidgetMinMaxWithApparent(

@@ -29,7 +29,7 @@ internal fun walkingScore(input: WalkingHourInput): Int? {
  *
  * Heat follows the UTCI heat-stress bands (moderate 26–32, strong 32–38,
  * very strong 38–46 °C) with +1 °C of acclimatisation for a hot-humid city:
- *   ≤ 27° → 0 · 27–32° → 0.6/° (−3 at 32°) · 32–38° → 0.83/° (−8 at 38°) · 38–40° → 1/° (−10 at 40°).
+ *   ≤ 27° → 0 · 27–32° → 0.6/° (−3 at 32°) · from 32° (strong stress) → 1.2/° (−9 at 37°, −10 from 38°).
  * UV: 3–5 −0.5 · 6–7 −1 · 8–10 −2 · ≥ 11 −3.
  * Wind: see [windPenalty]. Rain is not part of the score.
  */
@@ -40,8 +40,7 @@ internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double
     val heat = when {
         feels <= 27.0 -> 0.0
         feels <= 32.0 -> (feels - 27.0) * 0.6
-        feels <= 38.0 -> 3.0 + (feels - 32.0) * (5.0 / 6.0)
-        else -> (8.0 + (feels - 38.0)).coerceAtMost(10.0)
+        else -> (3.0 + (feels - 32.0) * 1.2).coerceAtMost(10.0)
     }
     val cold = if (feels < 16.0) ((16.0 - feels) * 0.4).coerceAtMost(4.0) else 0.0
     val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
