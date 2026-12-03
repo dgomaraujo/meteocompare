@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Personal build: shown by the launcher only until the app paints the widget
+     (after installing an update or restarting the launcher). Discreet, in
+     Portuguese, instead of the system "Loading…". -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:text="↻ Atualizando…"
+        android:textColor="#CCFFFFFF"
+        android:textSize="13sp"
+        android:shadowColor="#99000000"
+        android:shadowDy="1"
+        android:shadowRadius="3" />
+</FrameLayout>

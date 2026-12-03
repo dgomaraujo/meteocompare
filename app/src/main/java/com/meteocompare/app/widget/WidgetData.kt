@@ -158,12 +158,9 @@ internal data class WidgetData(
     val currentHumidityPct: Int? = null,
     /** Current UV index (Open-Meteo best match). */
     val currentUvIndex: Double? = null,
-    /** "Good for a walk" score for the current hour, 0–10. */
-    val walkingScoreNow: Int? = null,
-    /** Best hour for a walk within the next 12 h (local label, e.g. "19h"). */
-    val walkingBestLabel: String? = null,
-    val walkingBestScore: Int? = null,
-    /** Short outdoor tip for the next 12 h ("bom para sair até 21h", "sol forte · melhor 16h–22h"). */
+    /** Thermal-comfort class of the current hour, from the apparent temperature. */
+    val comfortClassNow: ComfortClass? = null,
+    /** Guide line for the next 12 h ("Calor forte das 10h às 15h", "Chuva entre 23h e 2h"). */
     val outdoorTip: String? = null,
     /** Next sunrise or sunset, e.g. "☀︎↑ 5h03" / "☀︎↓ 17h28". */
     val nextSunEvent: String? = null,
@@ -597,17 +594,19 @@ private suspend fun loadWidgetDataInternal(
                     )
                 }
             }.orEmpty()
-            val walkingScores: List<Int?> = walkingInputs.map(::walkingScore)
             val walkingLocalTimes = walkingHours?.let { hours ->
-                List(walkingScores.size) { index ->
+                List(walkingInputs.size) { index ->
                     hours.startInstant.plusSeconds(index * 3600L).atZone(walkingZone)
                 }
             }.orEmpty()
-            val walkingBestIndex = bestWalkingIndex(walkingScores, walkingLocalTimes.map { it.hour })
-            val walkingBestLabel = walkingBestIndex?.let { index ->
-                walkingLocalTimes.getOrNull(index)?.format(
-                    WeatherTimeFormat.hour(localizedContext.resources.configuration.locales[0], clockPreference)
-                )
+            // Personal build: the class of "now" uses the same values as the
+            // header ("Sensação de 30°"), so the chip always matches the screen.
+            val comfortNow = comfortClassOf(
+                calc.currentApparentTemperature(forecast, currentInstant, engineContext),
+                calc.currentTemperature(forecast, currentInstant, engineContext)
+            )
+            val comfortClasses: List<ComfortClass?> = walkingInputs.mapIndexed { index, input ->
+                if (index == 0 && comfortNow != null) comfortNow else comfortClassOf(input)
             }
 
             val windAnchor = com.meteocompare.app.domain.util.HourlySampling.anchor(forecast, currentInstant)
@@ -648,10 +647,8 @@ private suspend fun loadWidgetDataInternal(
                 error = null,
                 currentHumidityPct = calc.currentRelativeHumidity(forecast, currentInstant, engineContext),
                 currentUvIndex = uvForecast?.at(currentInstant),
-                walkingScoreNow = walkingScores.firstOrNull(),
-                walkingBestLabel = walkingBestLabel,
-                walkingBestScore = walkingBestIndex?.let { walkingScores.getOrNull(it) },
-                outdoorTip = outdoorTip(walkingInputs, walkingScores, walkingLocalTimes),
+                comfortClassNow = comfortNow,
+                outdoorTip = outdoorTip(walkingInputs, comfortClasses, walkingLocalTimes),
                 nextSunEvent = nextSunEventLabel(forecast, currentInstant, walkingZone),
                 lastUpdatedLabel = (forecast.fetchedAt ?: currentInstant).atZone(walkingZone)
                     .let { "${it.hour}h${"%02d".format(it.minute)}" },

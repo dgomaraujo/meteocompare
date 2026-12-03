@@ -3,14 +3,8 @@ package com.meteocompare.app.widget
 import kotlin.math.roundToInt
 
 /**
- * Personal build: thermal-comfort score (0–10), v2 — calibrated on the climate
- * of Natal (hot-humid coast) and Jardim do Seridó (hot semi-arid).
- *
- * Starts from 10; heat, cold and sun take points off, weak wind takes points
- * off only when it is warm, and a good breeze adds up to 2. Every term is
- * continuous, so 1° or 1 km/h never moves the score by whole points at once.
- * Rain is not counted (it usually cools the air) and humidity is already in
- * the apparent temperature.
+ * Personal build: one hour of the next 12 h, used for the thermal-comfort class
+ * and the rain tips of the guide line.
  */
 internal data class WalkingHourInput(
     val apparentTempC: Double?,
@@ -21,101 +15,56 @@ internal data class WalkingHourInput(
     val windKmh: Double?
 )
 
-internal fun walkingScore(input: WalkingHourInput): Int? {
-    val penalties = comfortPenalties(input) ?: return null
-    return (10.0 - penalties.values.sum()).roundToInt().coerceIn(0, 10)
-}
+// ─── Personal build: thermal-comfort classes ────────────────────────────
 
 /**
- * Points taken off the 10-point thermal-comfort score (negative = bonus).
+ * Thermal comfort classified by the apparent temperature shown on the widget
+ * (Open-Meteo, Steadman: air temperature, humidity, wind and strong sun).
  *
- * Heat (apparent temperature S): ≤ 28° → 0 · 28–32° → 0.75/° (−3 at 32°) ·
- *   above 32° → 1.2/° (−10 from ~38°). Field studies in João Pessoa (same
- *   hot-humid climate) found most comfort votes at 27–30 °C of air
- *   temperature, so heat starts counting at 28°.
- * Cold (S): ≥ 21° → 0 · 21–16° → 0.5/° (−2.5 at 16°) · below 16° → 0.8/° more
- *   (Seridó nights in July/August get close to 18°).
- * Sun: (UV − 2) / 3, at most 3 (UV 5 → −1, UV 8 → −2, UV ≥ 11 → −3).
- * Wind: see [windPenalty].
- */
-internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double>? {
-    val feels = input.apparentTempC?.takeIf(Double::isFinite)
-        ?: input.tempC?.takeIf(Double::isFinite)
-        ?: return null
-    val heat = when {
-        feels <= 28.0 -> 0.0
-        feels <= 32.0 -> (feels - 28.0) * 0.75
-        else -> (3.0 + (feels - 32.0) * 1.2).coerceAtMost(10.0)
-    }
-    val cold = when {
-        feels >= 21.0 -> 0.0
-        feels >= 16.0 -> (21.0 - feels) * 0.5
-        else -> (2.5 + (16.0 - feels) * 0.8).coerceAtMost(6.0)
-    }
-    val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
-    val uv = ((uvIndex - 2.0) / 3.0).coerceIn(0.0, 3.0)
-    // Unknown wind is neutral (never treated as still air).
-    val wind = input.windKmh?.takeIf(Double::isFinite)
-        ?.let { windPenalty(it, feels, input.tempC?.takeIf(Double::isFinite)) }
-        ?: 0.0
-    return mapOf(
-        OutdoorLimit.HEAT to heat,
-        OutdoorLimit.COLD to cold,
-        OutdoorLimit.UV to uv,
-        OutdoorLimit.WIND to wind
-    )
-}
-
-/**
- * Wind, in points taken off (negative = bonus).
+ * Limits adapted from field calibrations for hot-humid climates (Taiwan PET:
+ * comfortable 26–30 °C; João Pessoa: comfort votes with 27–30 °C of air), the
+ * UTCI heat-stress bands (32 / 38 / 46 °C) and the NWS heat-index categories.
  *
- * Weak wind only matters when it is warm (the body then cools by sweating,
- * which needs moving air):
- *   S ≤ 24°: 0
- *   S = 28°: up to −2 with still air, fading to 0 at 12 km/h
- *   S ≥ 32°: up to −4 with still air, fading to 0 at 16 km/h
- *   (gradual in between)
- * A good breeze adds from 0 at 16 km/h to +2 at 30 km/h (+1 at 23 km/h).
- * In dry heat the breeze stops cooling (air above ~35° heats the skin), so
- * the bonus fades from 33° of air temperature and is zero from 36°; it is
- * also zero from 45 km/h (strong wind is no longer pleasant).
+ *   ≤ 17° Frio · 18–21° Fresco · 22–29° Confortável · 30–33° Calor moderado ·
+ *   34–37° Calor forte · 38–45° Calor muito forte · ≥ 46° Calor extremo
  */
-internal fun windPenalty(windKmh: Double, apparentTempC: Double, airTempC: Double?): Double {
-    val kmh = windKmh.coerceAtLeast(0.0)
-    val mildCalm = (12.0 - kmh).coerceAtLeast(0.0) * (2.0 / 12.0)
-    val hotCalm = (16.0 - kmh).coerceAtLeast(0.0) * 0.25
-    val calm = when {
-        apparentTempC <= 24.0 -> 0.0
-        apparentTempC <= 28.0 -> mildCalm * (apparentTempC - 24.0) / 4.0
-        apparentTempC <= 32.0 -> mildCalm + (hotCalm - mildCalm) * (apparentTempC - 28.0) / 4.0
-        else -> hotCalm
-    }
-    val dryHeatFactor = airTempC?.let { ((36.0 - it) / 3.0).coerceIn(0.0, 1.0) } ?: 1.0
-    val bonus = if (kmh >= 45.0) 0.0 else ((kmh - 16.0) / 7.0).coerceIn(0.0, 2.0) * dryHeatFactor
-    return calm - bonus
+internal enum class ComfortClass(val label: String, val level: IndicatorLevel) {
+    COLD("Frio", IndicatorLevel.COLD),
+    COOL("Fresco", IndicatorLevel.COOL),
+    COMFORTABLE("Confortável", IndicatorLevel.GOOD),
+    WARM("Calor moderado", IndicatorLevel.FAIR),
+    HOT("Calor forte", IndicatorLevel.POOR),
+    VERY_HOT("Calor muito forte", IndicatorLevel.BAD),
+    EXTREME("Calor extremo", IndicatorLevel.EXTREME)
 }
-
-/** Hours (local) considered for the "best time to walk" suggestion. */
-internal const val WALKING_FIRST_HOUR = 5
-internal const val WALKING_LAST_HOUR = 21
 
 /**
- * Returns the index of the best hour among [scores] whose local hour is within
- * [WALKING_FIRST_HOUR]..[WALKING_LAST_HOUR]. Ties keep the earliest hour.
+ * Apparent temperature used for the class. In dry heat (air above 34°) the
+ * formula still treats wind as cooling, while hot wind actually heats the
+ * body, so the class never goes below the air temperature there.
  */
-internal fun bestWalkingIndex(scores: List<Int?>, localHours: List<Int>): Int? {
-    var bestIndex: Int? = null
-    var bestScore = -1
-    scores.forEachIndexed { index, score ->
-        val hour = localHours.getOrNull(index) ?: return@forEachIndexed
-        if (score == null || hour !in WALKING_FIRST_HOUR..WALKING_LAST_HOUR) return@forEachIndexed
-        if (score > bestScore) {
-            bestScore = score
-            bestIndex = index
-        }
-    }
-    return bestIndex
+internal fun comfortSensation(apparentTempC: Double?, airTempC: Double?): Double? {
+    val air = airTempC?.takeIf(Double::isFinite)
+    val feels = apparentTempC?.takeIf(Double::isFinite) ?: air ?: return null
+    return if (air != null && air > 34.0) maxOf(feels, air) else feels
 }
+
+/** Class of the whole degree shown on screen ("Sensação de 30°" → Calor moderado). */
+internal fun comfortClassOf(apparentTempC: Double?, airTempC: Double?): ComfortClass? {
+    val shown = comfortSensation(apparentTempC, airTempC)?.roundToInt() ?: return null
+    return when {
+        shown <= 17 -> ComfortClass.COLD
+        shown <= 21 -> ComfortClass.COOL
+        shown <= 29 -> ComfortClass.COMFORTABLE
+        shown <= 33 -> ComfortClass.WARM
+        shown <= 37 -> ComfortClass.HOT
+        shown <= 45 -> ComfortClass.VERY_HOT
+        else -> ComfortClass.EXTREME
+    }
+}
+
+internal fun comfortClassOf(input: WalkingHourInput): ComfortClass? =
+    comfortClassOf(input.apparentTempC, input.tempC)
 
 /** WHO UV categories, Portuguese labels. */
 internal enum class UvCategory(val label: String) {
@@ -142,7 +91,7 @@ internal enum class UvCategory(val label: String) {
  * One colour scale for every indicator: GOOD (green), FAIR (yellow),
  * POOR (orange), BAD (red) and EXTREME (purple, UV only).
  */
-internal enum class IndicatorLevel { GOOD, FAIR, POOR, BAD, EXTREME }
+internal enum class IndicatorLevel { COLD, COOL, GOOD, FAIR, POOR, BAD, EXTREME }
 
 /** UV: WHO categories. */
 internal fun uvLevel(uv: Double): IndicatorLevel = when (UvCategory.of(uv)) {
@@ -164,14 +113,6 @@ internal fun humidityLevel(percent: Int): IndicatorLevel = when {
     percent <= 30 -> IndicatorLevel.POOR
     percent < 40 -> IndicatorLevel.FAIR
     else -> IndicatorLevel.GOOD
-}
-
-/** Walking score 0–10. */
-internal fun walkingLevel(score: Int): IndicatorLevel = when {
-    score >= 8 -> IndicatorLevel.GOOD
-    score >= 6 -> IndicatorLevel.FAIR
-    score >= 4 -> IndicatorLevel.POOR
-    else -> IndicatorLevel.BAD
 }
 
 /**
@@ -211,27 +152,8 @@ internal fun conditionLabelPt(
 
 // ─── Personal build: short outdoor tip for the next 12 hours ────────────
 
-internal enum class OutdoorLimit { HEAT, COLD, UV, WIND }
-
-/** The factor that takes the most points off this hour, when it matters (≥ 1 point; bonuses never count). */
-internal fun mainOutdoorLimit(input: WalkingHourInput): OutdoorLimit? {
-    val penalties = comfortPenalties(input) ?: return null
-    val worst = penalties.maxByOrNull { it.value } ?: return null
-    return worst.key.takeIf { worst.value >= 1.0 }
-}
-
 private fun isRainyHour(input: WalkingHourInput): Boolean =
     (input.precipMm ?: 0.0) >= 0.1 || (input.precipProbabilityPct ?: 0) >= 40
-
-private const val GOOD_OUTDOOR_SCORE = 7
-
-private fun limitLabel(limit: OutdoorLimit?): String? = when (limit) {
-    OutdoorLimit.HEAT -> "calor intenso"
-    OutdoorLimit.UV -> "sol intenso"
-    OutdoorLimit.WIND -> "ar parado"
-    OutdoorLimit.COLD -> "frio"
-    null -> null
-}
 
 /** "às 9h", "à 1h", "à 0h". */
 private fun atHour(hour: Int): String = when (hour) { 0, 1 -> "à ${hour}h"; else -> "às ${hour}h" }
@@ -241,25 +163,24 @@ private fun fromHour(hour: Int): String = when (hour) { 0, 1 -> "da ${hour}h"; e
 private fun untilHour(hour: Int): String = when (hour) { 0, 1 -> "a ${hour}h"; else -> "as ${hour}h" }
 
 /**
- * Formal one-line tip about thermal comfort and rain in the next 12 hours,
+ * Formal one-line tip about rain and thermal comfort in the next 12 hours,
  * always with an exact (whole) hour. Index 0 of every list is the current hour.
  *
  *  - Chuva prevista até as 2h / Chuva persistente até as 9h
  *  - Chuva entre 23h e 2h / Chuva a partir das 22h
- *  - Piora às 9h · sol intenso / Estável até as 9h
- *  - Melhora a partir das 16h / Sem melhora até as 9h · calor intenso
+ *  - Calor forte das 10h às 15h / Confortável a partir das 18h
+ *  - Confortável nas próximas 12 h
  */
 internal fun outdoorTip(
     inputs: List<WalkingHourInput>,
-    scores: List<Int?>,
+    classes: List<ComfortClass?>,
     times: List<java.time.ZonedDateTime>
 ): String? {
-    val n = minOf(inputs.size, scores.size, times.size)
-    if (n == 0 || scores[0] == null) return null
+    val n = minOf(inputs.size, classes.size, times.size)
+    if (n == 0) return null
     fun hour(i: Int) = times[i].hour
     val horizonEnd = times[n - 1].plusHours(1).hour
     fun rainy(i: Int) = isRainyHour(inputs[i])
-    fun score(i: Int) = scores[i] ?: 0
 
     // 1. Raining now.
     if (rainy(0)) {
@@ -274,17 +195,14 @@ internal fun outdoorTip(
         return if (end != null) "Chuva entre ${hour(start)}h e ${hour(end)}h"
         else "Chuva a partir ${fromHour(hour(start))}"
     }
-    // 3. Thermal comfort: when it changes, and why it gets worse.
-    if (score(0) >= GOOD_OUTDOOR_SCORE) {
-        val drop = (1 until n).firstOrNull { score(it) < GOOD_OUTDOOR_SCORE }
-            ?: return "Estável até ${untilHour(horizonEnd)}"
-        return listOfNotNull("Piora ${atHour(hour(drop))}", limitLabel(mainOutdoorLimit(inputs[drop])))
-            .joinToString(" · ")
-    }
-    val rise = (1 until n).firstOrNull { score(it) >= GOOD_OUTDOOR_SCORE }
-    return if (rise != null) "Melhora a partir ${fromHour(hour(rise))}"
-    else listOfNotNull("Sem melhora até ${untilHour(horizonEnd)}", limitLabel(mainOutdoorLimit(inputs[0])))
-        .joinToString(" · ")
+    // 3. Thermal comfort: the next change of class, with its time window.
+    val now = classes[0] ?: return null
+    val change = (1 until n).firstOrNull { classes[it] != null && classes[it] != now }
+        ?: return "${now.label} nas próximas 12 h"
+    val next = classes[change] ?: return null
+    val back = (change + 1 until n).firstOrNull { classes[it] != null && classes[it] != next }
+    return if (back != null) "${next.label} ${fromHour(hour(change))} ${atHour(hour(back))}"
+    else "${next.label} a partir ${fromHour(hour(change))}"
 }
 
 // ─── Personal build: next sunrise / sunset ───────────────────────────────

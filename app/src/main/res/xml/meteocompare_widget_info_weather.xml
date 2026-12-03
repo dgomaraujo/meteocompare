@@ -19,5 +19,6 @@
     android:widgetFeatures="reconfigurable"
     android:configure="com.meteocompare.app.widget.MeteoWidgetConfigActivity"
     android:previewImage="@mipmap/ic_launcher"
+    android:initialLayout="@layout/widget_initial_personal"
     android:previewLayout="@layout/widget_preview_weather"
     android:description="@string/widget_description" />
