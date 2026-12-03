@@ -2365,7 +2365,7 @@ private fun WindLineWithRefresh(
 }
 
 /** Height reserved for the humidity/UV row (gap included). */
-internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 25f else 29f
+internal fun indicatorRowHeightDp(compact: Boolean): Float = if (compact) 28f else 32f
 
 /** Humidity, UV and walking chips: label on top, level bar below, same colour scale. */
 @Composable
@@ -2454,28 +2454,37 @@ private fun IndicatorChip(
             maxLines = 1
         )
         Spacer(GlanceModifier.height(2.dp))
-        val scale = spec.scale
-        if (scale != null) {
-            IndicatorScaleBar(levels = scale, current = spec.level, barWidthDp = barWidthDp)
-        } else {
-            Box(
-                modifier = GlanceModifier
-                    .width(barWidthDp.dp)
-                    .height(4.dp)
-                    .background(track)
-                    .cornerRadius(2.dp)
-            ) {
+        // Same 6 dp slot for every bar, so the three labels stay aligned and
+        // the lit comfort segment (6 dp) does not push the row down.
+        Box(
+            modifier = GlanceModifier.width(barWidthDp.dp).height(INDICATOR_BAR_SLOT_DP.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val scale = spec.scale
+            if (scale != null) {
+                IndicatorScaleBar(levels = scale, current = spec.level, barWidthDp = barWidthDp)
+            } else {
                 Box(
                     modifier = GlanceModifier
-                        .width(fillWidthDp.dp)
+                        .width(barWidthDp.dp)
                         .height(4.dp)
-                        .background(fill)
+                        .background(track)
                         .cornerRadius(2.dp)
-                ) {}
+                ) {
+                    Box(
+                        modifier = GlanceModifier
+                            .width(fillWidthDp.dp)
+                            .height(4.dp)
+                            .background(fill)
+                            .cornerRadius(2.dp)
+                    ) {}
+                }
             }
         }
     }
 }
+
+private const val INDICATOR_BAR_SLOT_DP = 6
 
 /**
  * Personal build: thermal-comfort scale, one segment per class (blue → purple).

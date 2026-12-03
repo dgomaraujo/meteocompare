@@ -102,17 +102,24 @@ internal fun uvLevel(uv: Double): IndicatorLevel = when (UvCategory.of(uv)) {
     UvCategory.EXTREME -> IndicatorLevel.EXTREME
 }
 
-/** Relative humidity: 40–70 % comfortable, drier or more humid gets warmer colours. */
 /**
- * Relative humidity: only dry air has a direct effect on the body (mucosa, eyes,
- * airways). High humidity matters only with heat, and that is already in the
- * apparent temperature, so it stays green.
+ * Relative humidity, by human-health studies:
+ *  - 40–70 %: ideal. Airborne bacteria and viruses survive least and
+ *    respiratory infections are lowest (Arundel/Sterling et al., 1986).
+ *  - 31–39 %: dry for eyes and airways; about 40 % is better than below 30 %
+ *    (Wolkoff & Kjærgaard, 2007; Wolkoff, 2018).
+ *  - 21–30 % atenção · 12–20 % alerta · below 12 % emergência (CEPAGRI/Unicamp
+ *    scale used by Defesa Civil in Brazil).
+ *  - above 70 %: humid; mites and fungi thrive (Arundel et al.). Its effect on
+ *    heat is already in the apparent temperature, so it stops at yellow.
  */
 internal fun humidityLevel(percent: Int): IndicatorLevel = when {
+    percent < 12 -> IndicatorLevel.EXTREME
     percent <= 20 -> IndicatorLevel.BAD
     percent <= 30 -> IndicatorLevel.POOR
     percent < 40 -> IndicatorLevel.FAIR
-    else -> IndicatorLevel.GOOD
+    percent <= 70 -> IndicatorLevel.GOOD
+    else -> IndicatorLevel.FAIR
 }
 
 /**
