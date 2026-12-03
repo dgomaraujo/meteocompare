@@ -2386,7 +2386,12 @@ private fun IndicatorRow(
         // Personal build: thermal-comfort class from the apparent temperature
         // ("Confortável", "Calor moderado"…), full bar in the class colour.
         data.comfortClassNow?.let { comfort ->
-            add(IndicatorChipSpec(comfort.label, 1f, comfort.level))
+            add(
+                IndicatorChipSpec(
+                    comfort.label, 1f, comfort.level,
+                    scale = ComfortClass.values().map { it.level }
+                )
+            )
         }
     }
     if (chips.isEmpty()) return
@@ -2409,7 +2414,16 @@ private fun IndicatorRow(
     }
 }
 
-private data class IndicatorChipSpec(val label: String, val fraction: Float, val level: IndicatorLevel)
+/**
+ * [scale]: when set, the bar becomes one small segment per level (thermal
+ * comfort: Frio … Calor extremo), with the current one lit and the rest dimmed.
+ */
+private data class IndicatorChipSpec(
+    val label: String,
+    val fraction: Float,
+    val level: IndicatorLevel,
+    val scale: List<IndicatorLevel>? = null
+)
 
 @Composable
 private fun IndicatorChip(
@@ -2440,20 +2454,52 @@ private fun IndicatorChip(
             maxLines = 1
         )
         Spacer(GlanceModifier.height(2.dp))
-        Box(
-            modifier = GlanceModifier
-                .width(barWidthDp.dp)
-                .height(4.dp)
-                .background(track)
-                .cornerRadius(2.dp)
-        ) {
+        val scale = spec.scale
+        if (scale != null) {
+            IndicatorScaleBar(levels = scale, current = spec.level, barWidthDp = barWidthDp)
+        } else {
             Box(
                 modifier = GlanceModifier
-                    .width(fillWidthDp.dp)
+                    .width(barWidthDp.dp)
                     .height(4.dp)
-                    .background(fill)
+                    .background(track)
                     .cornerRadius(2.dp)
-            ) {}
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .width(fillWidthDp.dp)
+                        .height(4.dp)
+                        .background(fill)
+                        .cornerRadius(2.dp)
+                ) {}
+            }
+        }
+    }
+}
+
+/**
+ * Personal build: thermal-comfort scale, one segment per class (blue → purple).
+ * The current class is lit and slightly taller; the others are dimmed.
+ * One Box per segment keeps the row within Glance's 10-children limit.
+ */
+@Composable
+private fun IndicatorScaleBar(levels: List<IndicatorLevel>, current: IndicatorLevel, barWidthDp: Int) {
+    val night = LocalNightMode.current
+    val gapDp = 2
+    val segmentDp = ((barWidthDp - gapDp * (levels.size - 1)) / levels.size).coerceAtLeast(3)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        levels.forEachIndexed { index, level ->
+            val active = level == current
+            val color = levelColor(level, night)
+            Box(modifier = GlanceModifier.padding(end = if (index < levels.lastIndex) gapDp.dp else 0.dp)) {
+                Box(
+                    modifier = GlanceModifier
+                        .width(segmentDp.dp)
+                        .height(if (active) 6.dp else 4.dp)
+                        .background(ColorProvider(if (active) color else color.copy(alpha = 0.30f)))
+                        .cornerRadius(2.dp)
+                ) {}
+            }
         }
     }
 }
