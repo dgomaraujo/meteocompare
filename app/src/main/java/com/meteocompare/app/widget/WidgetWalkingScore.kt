@@ -3,12 +3,14 @@ package com.meteocompare.app.widget
 import kotlin.math.roundToInt
 
 /**
- * Personal build: thermal-comfort score (0–10), calibrated for Natal/RN.
+ * Personal build: thermal-comfort score (0–10), v2 — calibrated on the climate
+ * of Natal (hot-humid coast) and Jardim do Seridó (hot semi-arid).
  *
- * Starts from 10 and subtracts points for heat/cold (apparent temperature) and
- * UV; the wind adds or subtracts points (the more ventilated, the better).
- * Rain is not counted: in Natal it usually cools the air. Humidity is already
- * reflected in the apparent temperature, so it is not penalised twice.
+ * Starts from 10; heat, cold and sun take points off, weak wind takes points
+ * off only when it is warm, and a good breeze adds up to 2. Every term is
+ * continuous, so 1° or 1 km/h never moves the score by whole points at once.
+ * Rain is not counted (it usually cools the air) and humidity is already in
+ * the apparent temperature.
  */
 internal data class WalkingHourInput(
     val apparentTempC: Double?,
@@ -27,32 +29,35 @@ internal fun walkingScore(input: WalkingHourInput): Int? {
 /**
  * Points taken off the 10-point thermal-comfort score (negative = bonus).
  *
- * Heat follows the UTCI heat-stress bands (moderate 26–32, strong 32–38,
- * very strong 38–46 °C) with +1 °C of acclimatisation for a hot-humid city:
- *   ≤ 27° → 0 · 27–32° → 0.6/° (−3 at 32°) · from 32° (strong stress) → 1.2/° (−9 at 37°, −10 from 38°).
- * UV: 3–5 −0.5 · 6–7 −1 · 8–10 −2 · ≥ 11 −3.
- * Wind: see [windPenalty]. Rain is not part of the score.
+ * Heat (apparent temperature S): ≤ 28° → 0 · 28–32° → 0.75/° (−3 at 32°) ·
+ *   above 32° → 1.2/° (−10 from ~38°). Field studies in João Pessoa (same
+ *   hot-humid climate) found most comfort votes at 27–30 °C of air
+ *   temperature, so heat starts counting at 28°.
+ * Cold (S): ≥ 21° → 0 · 21–16° → 0.5/° (−2.5 at 16°) · below 16° → 0.8/° more
+ *   (Seridó nights in July/August get close to 18°).
+ * Sun: (UV − 2) / 3, at most 3 (UV 5 → −1, UV 8 → −2, UV ≥ 11 → −3).
+ * Wind: see [windPenalty].
  */
 internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double>? {
     val feels = input.apparentTempC?.takeIf(Double::isFinite)
         ?: input.tempC?.takeIf(Double::isFinite)
         ?: return null
     val heat = when {
-        feels <= 27.0 -> 0.0
-        feels <= 32.0 -> (feels - 27.0) * 0.6
+        feels <= 28.0 -> 0.0
+        feels <= 32.0 -> (feels - 28.0) * 0.75
         else -> (3.0 + (feels - 32.0) * 1.2).coerceAtMost(10.0)
     }
-    val cold = if (feels < 16.0) ((16.0 - feels) * 0.4).coerceAtMost(4.0) else 0.0
-    val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
-    val uv = when {
-        uvIndex >= 11.0 -> 3.0
-        uvIndex >= 8.0 -> 2.0
-        uvIndex >= 6.0 -> 1.0
-        uvIndex >= 3.0 -> 0.5
-        else -> 0.0
+    val cold = when {
+        feels >= 21.0 -> 0.0
+        feels >= 16.0 -> (21.0 - feels) * 0.5
+        else -> (2.5 + (16.0 - feels) * 0.8).coerceAtMost(6.0)
     }
+    val uvIndex = input.uvIndex?.takeIf(Double::isFinite) ?: 0.0
+    val uv = ((uvIndex - 2.0) / 3.0).coerceIn(0.0, 3.0)
     // Unknown wind is neutral (never treated as still air).
-    val wind = input.windKmh?.takeIf(Double::isFinite)?.let { windPenalty(it, feels) } ?: 0.0
+    val wind = input.windKmh?.takeIf(Double::isFinite)
+        ?.let { windPenalty(it, feels, input.tempC?.takeIf(Double::isFinite)) }
+        ?: 0.0
     return mapOf(
         OutdoorLimit.HEAT to heat,
         OutdoorLimit.COLD to cold,
@@ -62,51 +67,32 @@ internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double
 }
 
 /**
- * Wind: the more ventilated, the better. Above 30° of apparent temperature the
- * body cools almost only by sweating, which needs moving air, so weak wind
- * weighs more. The table (score points: − loses, + gains) holds at the middle
- * of each band; in between, the value changes in proportion, so 1 km/h or 1°
- * never moves the score by whole points at once.
+ * Wind, in points taken off (negative = bonus).
  *
- *   km/h (middle)   sensação ≤ 29°   sensação ≥ 30°
- *   < 6     (3)          −2              −3.5
- *   6–11    (8.5)        −1              −2.5
- *   12–15   (13.5)        0 *            −1
- *   16–19   (17.5)        0               0
- *   20–24   (22)         +1              +1
- *   25–29   (27)         +1.5            +1.5
- *   30–44   (32–44)      +2              +2
- *   ≥ 45    (50)          0 (strong wind is no longer pleasant)
- *   * mild column: 0 for the whole 12–19 band (middle 15.5).
- *
- * Between 28.5° and 30.5° of apparent temperature the two columns blend
- * gradually. Returns points taken off (negative = bonus).
+ * Weak wind only matters when it is warm (the body then cools by sweating,
+ * which needs moving air):
+ *   S ≤ 24°: 0
+ *   S = 28°: up to −2 with still air, fading to 0 at 12 km/h
+ *   S ≥ 32°: up to −4 with still air, fading to 0 at 16 km/h
+ *   (gradual in between)
+ * A good breeze adds from 0 at 16 km/h to +2 at 30 km/h (+1 at 23 km/h).
+ * In dry heat the breeze stops cooling (air above ~35° heats the skin), so
+ * the bonus fades from 33° of air temperature and is zero from 36°; it is
+ * also zero from 45 km/h (strong wind is no longer pleasant).
  */
-internal fun windPenalty(windKmh: Double, apparentTempC: Double): Double {
+internal fun windPenalty(windKmh: Double, apparentTempC: Double, airTempC: Double?): Double {
     val kmh = windKmh.coerceAtLeast(0.0)
-    val mild = interpolateLinear(WIND_PENALTY_MILD, kmh)
-    val hot = interpolateLinear(WIND_PENALTY_HOT, kmh)
-    val hotWeight = ((apparentTempC - 28.5) / 2.0).coerceIn(0.0, 1.0)
-    return mild + (hot - mild) * hotWeight
-}
-
-/** (km/h, points taken off) at the middle of each band. */
-private val WIND_PENALTY_MILD = listOf(
-    3.0 to 2.0, 8.5 to 1.0, 15.5 to 0.0, 22.0 to -1.0, 27.0 to -1.5,
-    32.0 to -2.0, 44.0 to -2.0, 50.0 to 0.0
-)
-private val WIND_PENALTY_HOT = listOf(
-    3.0 to 3.5, 8.5 to 2.5, 13.5 to 1.0, 17.5 to 0.0, 22.0 to -1.0, 27.0 to -1.5,
-    32.0 to -2.0, 44.0 to -2.0, 50.0 to 0.0
-)
-
-private fun interpolateLinear(points: List<Pair<Double, Double>>, x: Double): Double {
-    if (x <= points.first().first) return points.first().second
-    if (x >= points.last().first) return points.last().second
-    val i = points.indexOfFirst { it.first >= x }
-    val (x0, y0) = points[i - 1]
-    val (x1, y1) = points[i]
-    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    val mildCalm = (12.0 - kmh).coerceAtLeast(0.0) * (2.0 / 12.0)
+    val hotCalm = (16.0 - kmh).coerceAtLeast(0.0) * 0.25
+    val calm = when {
+        apparentTempC <= 24.0 -> 0.0
+        apparentTempC <= 28.0 -> mildCalm * (apparentTempC - 24.0) / 4.0
+        apparentTempC <= 32.0 -> mildCalm + (hotCalm - mildCalm) * (apparentTempC - 28.0) / 4.0
+        else -> hotCalm
+    }
+    val dryHeatFactor = airTempC?.let { ((36.0 - it) / 3.0).coerceIn(0.0, 1.0) } ?: 1.0
+    val bonus = if (kmh >= 45.0) 0.0 else ((kmh - 16.0) / 7.0).coerceIn(0.0, 2.0) * dryHeatFactor
+    return calm - bonus
 }
 
 /** Hours (local) considered for the "best time to walk" suggestion. */
