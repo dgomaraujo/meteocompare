@@ -348,7 +348,8 @@ internal suspend fun loadWidgetData(
     context: Context,
     cityId: String?,
     forecastMode: ForecastMode,
-    includeValueSnapshot: Boolean = false
+    includeValueSnapshot: Boolean = false,
+    cacheOnly: Boolean = false
 ): WidgetData {
     if (cityId == null) return WidgetData.NotConfigured
 
@@ -364,7 +365,8 @@ internal suspend fun loadWidgetData(
             localizedContext = localizedContext,
             cityId = cityId,
             forecastMode = forecastMode,
-            includeValueSnapshot = includeValueSnapshot
+            includeValueSnapshot = includeValueSnapshot,
+            cacheOnly = cacheOnly
         )
     }.getOrElse { error ->
         android.util.Log.w("MeteoCompare/Widget", "Widget data load failed", error)
@@ -381,7 +383,8 @@ private suspend fun loadWidgetDataInternal(
     localizedContext: Context,
     cityId: String,
     forecastMode: ForecastMode,
-    includeValueSnapshot: Boolean
+    includeValueSnapshot: Boolean,
+    cacheOnly: Boolean
 ): WidgetData {
 
     val entry = EntryPointAccessors.fromApplication(
@@ -423,10 +426,12 @@ private suspend fun loadWidgetDataInternal(
     // mêmes lignes de cache → le premier à démarrer sert le second.
     val enabledModels = prefsRepo.observeEnabledModels().first()
     val selectedEngine = prefsRepo.observeForecastEngine().first()
-    val maxCacheAgeMs = interval.maxCacheAgeMs
+    // Personal build: a cache-only pass treats any stored forecast as fresh, so
+    // the widget can show it at once instead of "Loading…" while the network runs.
+    val maxCacheAgeMs = if (cacheOnly) Long.MAX_VALUE else interval.maxCacheAgeMs
 
     // Personal build: "↻" on the widget forces a download right away.
-    val manualRefresh = ManualRefreshFlag.isPending(localizedContext)
+    val manualRefresh = !cacheOnly && ManualRefreshFlag.isPending(localizedContext)
     val result = entry.forecastRepository()
         .getCityForecastStream(
             city = city,
@@ -557,8 +562,9 @@ private suspend fun loadWidgetDataInternal(
                 )
             }.orEmpty()
             // ─── Personal build: humidity, UV and walking score ───────────
-            // Wait at most 5 s for UV; the repository keeps fetching and caches the result.
-            val uvForecast = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            // Wait at most 5 s for UV (1.5 s on the cache-only pass); the
+            // repository keeps fetching and caches the result.
+            val uvForecast = kotlinx.coroutines.withTimeoutOrNull(if (cacheOnly) 1_500L else 5_000L) {
                 runSuspendCatching { entry.uvIndexRepository().get(forecast.city) }.getOrNull()
             }
             val walkingHours = miniForecast ?: runCatching {

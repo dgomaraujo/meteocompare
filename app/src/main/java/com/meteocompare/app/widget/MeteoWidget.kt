@@ -1,6 +1,7 @@
 package com.meteocompare.app.widget
 
 import com.meteocompare.app.core.locale.WeatherTimeFormat
+import kotlinx.coroutines.withTimeoutOrNull
 
 import com.meteocompare.app.core.units.WeatherUnits
 import com.meteocompare.app.core.units.LocalWeatherUnits
@@ -197,17 +198,39 @@ internal class MeteoWidget : GlanceAppWidget() {
             // A city/mode change must never display the previous city's
             // forecast while the new request is loading. Keep the last good
             // snapshot only for refresh ticks of the same city and mode.
+            // Personal build: a new Glance session starts from the last good
+            // data of this process (or the stored forecast, see below) instead
+            // of "Loading…", so a refresh never blanks the widget.
             var data by remember(cityId, forecastMode) {
                 mutableStateOf<WidgetData>(
-                    if (cityId == null) WidgetData.NotConfigured else WidgetData.Loading
+                    if (cityId == null) WidgetData.NotConfigured
+                    else WidgetLastGoodData.get(cityId, forecastMode) ?: WidgetData.Loading
                 )
             }
             LaunchedEffect(cityId, forecastMode, refreshTick) {
-                data = sharedWidgetDataLoad.getOrLoad(
+                if (cityId != null && data.error == WidgetError.Loading) {
+                    val cached = withTimeoutOrNull(QUICK_CACHE_LOAD_TIMEOUT_MS) {
+                        loadWidgetData(appCtx, cityId, forecastMode, cacheOnly = true)
+                    }
+                    if (cached != null && cached.error == null) {
+                        data = cached
+                        WidgetLastGoodData.put(cityId, forecastMode, cached)
+                    }
+                }
+                val fresh = sharedWidgetDataLoad.getOrLoad(
                     WidgetDataRequest(cityId, forecastMode, false, refreshTick,
                         appCtx.resources.configuration.locales.toLanguageTags())
                 ) {
                     loadWidgetData(appCtx, cityId, forecastMode)
+                }
+                when {
+                    fresh.error == null -> {
+                        data = fresh
+                        if (cityId != null) WidgetLastGoodData.put(cityId, forecastMode, fresh)
+                    }
+                    // A failed download keeps the forecast already on screen.
+                    fresh.error == WidgetError.Fetch && data.error == null -> Unit
+                    else -> data = fresh
                 }
             }
 
