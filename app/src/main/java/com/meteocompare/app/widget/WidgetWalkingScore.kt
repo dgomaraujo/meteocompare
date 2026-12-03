@@ -64,34 +64,49 @@ internal fun comfortPenalties(input: WalkingHourInput): Map<OutdoorLimit, Double
 /**
  * Wind: the more ventilated, the better. Above 30° of apparent temperature the
  * body cools almost only by sweating, which needs moving air, so weak wind
- * weighs more. Values as shown on screen (whole km/h and degrees); the table
- * is in score points (− loses, + gains).
+ * weighs more. The table (score points: − loses, + gains) holds at the middle
+ * of each band; in between, the value changes in proportion, so 1 km/h or 1°
+ * never moves the score by whole points at once.
  *
- *   km/h      sensação ≤ 29°   sensação ≥ 30°
- *   < 6            −2              −3.5
- *   6–11           −1              −2.5
- *   12–15           0              −1
- *   16–19           0               0
- *   20–24          +1              +1
- *   25–29          +1.5            +1.5
- *   30–44          +2              +2
- *   ≥ 45            0 (strong wind is no longer pleasant)
+ *   km/h (middle)   sensação ≤ 29°   sensação ≥ 30°
+ *   < 6     (3)          −2              −3.5
+ *   6–11    (8.5)        −1              −2.5
+ *   12–15   (13.5)        0 *            −1
+ *   16–19   (17.5)        0               0
+ *   20–24   (22)         +1              +1
+ *   25–29   (27)         +1.5            +1.5
+ *   30–44   (32–44)      +2              +2
+ *   ≥ 45    (50)          0 (strong wind is no longer pleasant)
+ *   * mild column: 0 for the whole 12–19 band (middle 15.5).
  *
- * Returns points taken off (negative = bonus).
+ * Between 28.5° and 30.5° of apparent temperature the two columns blend
+ * gradually. Returns points taken off (negative = bonus).
  */
 internal fun windPenalty(windKmh: Double, apparentTempC: Double): Double {
-    val kmh = windKmh.roundToInt()
-    val hot = apparentTempC.roundToInt() >= 30
-    return when {
-        kmh >= 45 -> 0.0
-        kmh >= 30 -> -2.0
-        kmh >= 25 -> -1.5
-        kmh >= 20 -> -1.0
-        kmh >= 16 -> 0.0
-        kmh >= 12 -> if (hot) 1.0 else 0.0
-        kmh >= 6 -> if (hot) 2.5 else 1.0
-        else -> if (hot) 3.5 else 2.0
-    }
+    val kmh = windKmh.coerceAtLeast(0.0)
+    val mild = interpolateLinear(WIND_PENALTY_MILD, kmh)
+    val hot = interpolateLinear(WIND_PENALTY_HOT, kmh)
+    val hotWeight = ((apparentTempC - 28.5) / 2.0).coerceIn(0.0, 1.0)
+    return mild + (hot - mild) * hotWeight
+}
+
+/** (km/h, points taken off) at the middle of each band. */
+private val WIND_PENALTY_MILD = listOf(
+    3.0 to 2.0, 8.5 to 1.0, 15.5 to 0.0, 22.0 to -1.0, 27.0 to -1.5,
+    32.0 to -2.0, 44.0 to -2.0, 50.0 to 0.0
+)
+private val WIND_PENALTY_HOT = listOf(
+    3.0 to 3.5, 8.5 to 2.5, 13.5 to 1.0, 17.5 to 0.0, 22.0 to -1.0, 27.0 to -1.5,
+    32.0 to -2.0, 44.0 to -2.0, 50.0 to 0.0
+)
+
+private fun interpolateLinear(points: List<Pair<Double, Double>>, x: Double): Double {
+    if (x <= points.first().first) return points.first().second
+    if (x >= points.last().first) return points.last().second
+    val i = points.indexOfFirst { it.first >= x }
+    val (x0, y0) = points[i - 1]
+    val (x1, y1) = points[i]
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
 }
 
 /** Hours (local) considered for the "best time to walk" suggestion. */
